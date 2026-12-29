@@ -15,6 +15,8 @@
     "test": "pnpm --filter @autosdd/server test && pnpm --filter @autosdd/web test",
     "test:coverage": "pnpm --filter @autosdd/server test:coverage",
     "e2e": "pnpm build && pnpm --filter @autosdd/e2e test",
+    "docs:build": "node tools/docs-preview/build.mjs",
+    "docs:preview": "node tools/docs-preview/build.mjs && python3 tools/docs-preview/serve.py",
     "typecheck": "pnpm -r typecheck"
   },
   "devDependencies": {

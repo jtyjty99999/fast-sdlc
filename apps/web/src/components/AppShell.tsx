@@ -21,7 +21,10 @@ const NAV_GROUPS = [
   },
   {
     label: '编排',
-    items: [{ to: '/workflows', label: '工作流', icon: '⇄' }],
+    items: [
+      { to: '/workflows', label: '工作流', icon: '⇄' },
+      { to: '/sandboxes', label: '沙箱管理', icon: '▣' },
+    ],
   },
 ] as const;
 
@@ -36,6 +39,7 @@ function breadcrumbFor(pathname: string): string[] {
     models: '模型管理',
     workflows: '工作流',
     tasks: '任务',
+    sandboxes: '沙箱管理',
   };
   const label = rootLabel[root] ?? root;
   if (segments.length === 1) return [label];

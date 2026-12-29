@@ -11,6 +11,7 @@ import type {
 import type { Db } from '../../db/database';
 import { nowIso } from '../../db/clock';
 import { newId } from '../../db/ids';
+import { likePattern } from '../../db/like';
 
 interface AgentRow {
   id: string;
@@ -112,11 +113,17 @@ export class AgentRepository {
   constructor(private readonly db: Db) {}
 
   list(q?: string): Agent[] {
-    const rows = q
-      ? (this.db
-          .prepare(`${AGENT_SELECT} WHERE a.name LIKE ? OR a.role LIKE ? OR a.description LIKE ? ORDER BY a.created_at ASC`)
-          .all(`%${q}%`, `%${q}%`, `%${q}%`) as AgentRow[])
-      : (this.db.prepare(`${AGENT_SELECT} ORDER BY a.created_at ASC`).all() as AgentRow[]);
+    if (!q) {
+      return (this.db.prepare(`${AGENT_SELECT} ORDER BY a.created_at ASC`).all() as AgentRow[]).map(
+        mapAgentRow,
+      );
+    }
+    const pattern = likePattern(q);
+    const rows = this.db
+      .prepare(
+        `${AGENT_SELECT} WHERE a.name LIKE ? ESCAPE '\\' OR a.role LIKE ? ESCAPE '\\' OR a.description LIKE ? ESCAPE '\\' ORDER BY a.created_at ASC`,
+      )
+      .all(pattern, pattern, pattern) as AgentRow[];
     return rows.map(mapAgentRow);
   }
 

@@ -50,95 +50,99 @@ export function clearAll(db: Db): void {
 }
 
 export function seed(db: Db): void {
-  const agents = new AgentRepository(db);
-  const skills = new SkillRepository(db);
-  const knowledge = new KnowledgeRepository(db);
-  const workflows = new WorkflowRepository(db);
-  const tasks = new TaskRepository(db);
-  const runs = new RunRepository(db);
-  const events = new RunEventStore(db);
-  const models = new ModelRepository(db);
-  const defaultModel = models.findDefault();
-  if (!defaultModel) throw new Error('seed: 缺少默认模型，请先执行数据库迁移');
+  const runSeed = db.transaction(() => {
+    const agents = new AgentRepository(db);
+    const skills = new SkillRepository(db);
+    const knowledge = new KnowledgeRepository(db);
+    const workflows = new WorkflowRepository(db);
+    const tasks = new TaskRepository(db);
+    const runs = new RunRepository(db);
+    const events = new RunEventStore(db);
+    const models = new ModelRepository(db);
+    const defaultModel = models.findDefault();
+    if (!defaultModel) throw new Error('seed: 缺少默认模型，请先执行数据库迁移');
 
-  const skillIds = new Map<string, string>();
-  for (const seedSkill of SEED_SKILLS) {
-    const created = skills.create(seedSkill);
-    skillIds.set(created.name, created.id);
-  }
+    const skillIds = new Map<string, string>();
+    for (const seedSkill of SEED_SKILLS) {
+      const created = skills.create(seedSkill);
+      skillIds.set(created.name, created.id);
+    }
 
-  const knowledgeIds = new Map<string, string>();
-  for (const seedKnowledge of SEED_KNOWLEDGE) {
-    const created = knowledge.create(seedKnowledge);
-    knowledgeIds.set(created.title, created.id);
-  }
+    const knowledgeIds = new Map<string, string>();
+    for (const seedKnowledge of SEED_KNOWLEDGE) {
+      const created = knowledge.create(seedKnowledge);
+      knowledgeIds.set(created.title, created.id);
+    }
 
-  const agentIds = new Map<string, string>();
-  for (const seedAgent of SEED_AGENTS) {
-    const created = agents.create({
-      name: seedAgent.name,
-      role: seedAgent.role,
-      description: seedAgent.description,
-      systemPrompt: seedAgent.systemPrompt,
-      modelId: defaultModel.id,
-      status: 'ACTIVE',
-    });
-    agentIds.set(created.name, created.id);
-    agents.setMounts(created.id, {
-      skillIds: seedAgent.skills.map((name) => requireId(skillIds, name)),
-      knowledgeIds: seedAgent.knowledge.map((name) => requireId(knowledgeIds, name)),
-    });
-  }
+    const agentIds = new Map<string, string>();
+    for (const seedAgent of SEED_AGENTS) {
+      const created = agents.create({
+        name: seedAgent.name,
+        role: seedAgent.role,
+        description: seedAgent.description,
+        systemPrompt: seedAgent.systemPrompt,
+        modelId: defaultModel.id,
+        status: 'ACTIVE',
+      });
+      agentIds.set(created.name, created.id);
+      agents.setMounts(created.id, {
+        skillIds: seedAgent.skills.map((name) => requireId(skillIds, name)),
+        knowledgeIds: seedAgent.knowledge.map((name) => requireId(knowledgeIds, name)),
+      });
+    }
 
-  const workflowIds = new Map<string, string>();
-  for (const seedWorkflow of SEED_WORKFLOWS) {
-    const created = workflows.create({
-      name: seedWorkflow.name,
-      description: seedWorkflow.description,
-      scenario: seedWorkflow.scenario,
-      tags: seedWorkflow.tags,
-      matchKeywords: seedWorkflow.matchKeywords,
-      status: seedWorkflow.status,
-      steps: seedWorkflow.steps.map((step, index) => ({
-        stepKey: step.stepKey,
-        name: step.name,
-        agentId: requireId(agentIds, step.agentName),
-        instructionMd: step.instructionMd,
-        dependsOn: step.dependsOn,
-        orderIndex: index,
-        gateMode: step.gateMode ?? 'NONE',
-        timeoutSeconds: DEFAULT_STEP_TIMEOUT_SECONDS,
-      })),
-    });
-    workflowIds.set(created.name, created.id);
-  }
+    const workflowIds = new Map<string, string>();
+    for (const seedWorkflow of SEED_WORKFLOWS) {
+      const created = workflows.create({
+        name: seedWorkflow.name,
+        description: seedWorkflow.description,
+        scenario: seedWorkflow.scenario,
+        tags: seedWorkflow.tags,
+        matchKeywords: seedWorkflow.matchKeywords,
+        status: seedWorkflow.status,
+        sandboxProfileId: null,
+        steps: seedWorkflow.steps.map((step, index) => ({
+          stepKey: step.stepKey,
+          name: step.name,
+          agentId: requireId(agentIds, step.agentName),
+          instructionMd: step.instructionMd,
+          dependsOn: step.dependsOn,
+          orderIndex: index,
+          gateMode: step.gateMode ?? 'NONE',
+          timeoutSeconds: DEFAULT_STEP_TIMEOUT_SECONDS,
+        })),
+      });
+      workflowIds.set(created.name, created.id);
+    }
 
-  const completedWorkflow = workflows.findById(
-    requireId(workflowIds, SEED_COMPLETED_TASK.workflowName),
-  );
-  if (completedWorkflow) {
-    const task = tasks.create({
-      title: SEED_COMPLETED_TASK.title,
-      description: SEED_COMPLETED_TASK.description,
-      scenario: SEED_COMPLETED_TASK.scenario,
-      workflowId: completedWorkflow.id,
-    });
-    seedCompletedRun(
-      { agents, runs, tasks, events, workflows },
-      task.id,
-      completedWorkflow.id,
-      defaultModel.modelId,
+    const completedWorkflow = workflows.findById(
+      requireId(workflowIds, SEED_COMPLETED_TASK.workflowName),
     );
-  }
+    if (completedWorkflow) {
+      const task = tasks.create({
+        title: SEED_COMPLETED_TASK.title,
+        description: SEED_COMPLETED_TASK.description,
+        scenario: SEED_COMPLETED_TASK.scenario,
+        workflowId: completedWorkflow.id,
+      });
+      seedCompletedRun(
+        { agents, runs, tasks, events, workflows },
+        task.id,
+        completedWorkflow.id,
+        defaultModel.modelId,
+      );
+    }
 
-  for (const seedTask of SEED_QUEUED_TASKS) {
-    tasks.create({
-      title: seedTask.title,
-      description: seedTask.description,
-      scenario: seedTask.scenario,
-      workflowId: requireId(workflowIds, seedTask.workflowName),
-    });
-  }
+    for (const seedTask of SEED_QUEUED_TASKS) {
+      tasks.create({
+        title: seedTask.title,
+        description: seedTask.description,
+        scenario: seedTask.scenario,
+        workflowId: requireId(workflowIds, seedTask.workflowName),
+      });
+    }
+  });
+  runSeed();
 }
 
 interface CompletedRunDeps {

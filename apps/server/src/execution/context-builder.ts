@@ -41,12 +41,18 @@ function renderWithinBudget<T>(
 
   for (const [index, item] of items.entries()) {
     const chunk = render(item, index);
-    if (used + chunk.length > maxChars) {
+    const separator = chunks.length > 0 ? 2 : 0;
+    if (used + separator + chunk.length > maxChars) {
+      if (chunks.length === 0 && maxChars > TRUNCATION_MARKER.length) {
+        const clamped = clampText(chunk, maxChars);
+        chunks.push(clamped.text);
+        used += clamped.text.length;
+      }
       truncated = true;
       break;
     }
     chunks.push(chunk);
-    used += chunk.length;
+    used += separator + chunk.length;
   }
 
   return { text: chunks.join('\n\n'), truncated, included: chunks.length };
@@ -106,9 +112,11 @@ export function buildContext(input: ContextBuildInput): BuiltContext {
   }
   systemParts.push(OUTPUT_CONTRACT);
 
-  const systemPrompt = systemParts.join('\n\n');
+  const assembledSystem = systemParts.join('\n\n');
+  const systemClamped = clampText(assembledSystem, CONTEXT_BUDGETS.system);
+  const systemPrompt = systemClamped.text;
   const systemSections: BuiltContextSection[] = [
-    section('身份', identity),
+    section('身份', identity, systemClamped.truncated),
     section('技能', skillBlock.text, skillBlock.truncated),
     section(
       '知识',
@@ -141,9 +149,11 @@ export function buildContext(input: ContextBuildInput): BuiltContext {
     CONTEXT_BUDGETS.dependencies,
     renderDependency,
   );
-  const dependencySection = `## 依赖步骤产物\n\n${
-    dependencyBlock.text || '（无，当前步骤没有前置依赖）'
-  }`;
+  const dependencyFallback =
+    input.dependencyOutputs.length === 0
+      ? '（无，当前步骤没有前置依赖）'
+      : '（依赖产物超过预算，已截断）';
+  const dependencySection = `## 依赖步骤产物\n\n${dependencyBlock.text || dependencyFallback}`;
 
   const requirementSection = `## 你的产出要求\n\n${
     input.step.instructionMd.trim() || '（未填写额外要求，按角色职责完成本步骤）'

@@ -27,6 +27,12 @@ import { registerKnowledgeRoutes } from './domain/knowledge/routes';
 import { ModelRepository } from './domain/models/repository';
 import { ModelService } from './domain/models/service';
 import { registerModelRoutes } from './domain/models/routes';
+import { SandboxRepository } from './domain/sandboxes/repository';
+import { SandboxService } from './domain/sandboxes/service';
+import { SandboxManager } from './domain/sandboxes/manager';
+import { RunnerClient } from './domain/sandboxes/runner-client';
+import { registerSandboxRoutes } from './domain/sandboxes/routes';
+import { registerSandboxGateway } from './domain/sandboxes/gateway';
 import { WorkflowRepository } from './domain/workflows/repository';
 import { WorkflowService } from './domain/workflows/service';
 import { registerWorkflowRoutes } from './domain/workflows/routes';
@@ -39,6 +45,13 @@ import { RunEventStore } from './execution/run-events';
 import { Orchestrator, type OrchestratorLogger } from './execution/orchestrator';
 
 const WEB_DIST = resolve(dirname(fileURLToPath(import.meta.url)), '../../web/dist');
+
+const LOG_REDACT_PATHS = [
+  'req.headers.authorization',
+  '*.apiKey',
+  '*.token',
+  '*.sandboxToken',
+];
 
 export interface BuildAppOptions {
   config?: AppConfig;
@@ -55,9 +68,16 @@ function toOrchestratorLogger(logger: FastifyBaseLogger): OrchestratorLogger {
   };
 }
 
+function buildLoggerOption(logger: FastifyServerOptions['logger']): FastifyServerOptions['logger'] {
+  if (logger === true) {
+    return { redact: LOG_REDACT_PATHS };
+  }
+  return logger ?? false;
+}
+
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
   const config = options.config ?? loadConfig();
-  const app = Fastify({ logger: options.logger ?? false });
+  const app = Fastify({ logger: buildLoggerOption(options.logger) });
   const db = options.db ?? openDatabase(config.databasePath);
   const ownsDb = options.db === undefined;
 
@@ -72,14 +92,28 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const tasks = new TaskRepository(db);
   const runs = new RunRepository(db);
   const events = new RunEventStore(db);
+  const sandboxes = new SandboxRepository(db);
+
+  const runnerClient = new RunnerClient(config);
+  const sandboxService = new SandboxService(sandboxes, runnerClient);
+  const sandboxManager = new SandboxManager({
+    sandboxes,
+    service: sandboxService,
+    runner: runnerClient,
+    runs,
+    config,
+    logger: toOrchestratorLogger(app.log),
+  });
 
   const orchestrator = new Orchestrator({
+    db,
     tasks,
     runs,
     workflows,
     agents,
     events,
     models,
+    sandboxes: sandboxManager,
     config,
     logger: toOrchestratorLogger(app.log),
   });
@@ -87,12 +121,17 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   if (recovered > 0) {
     app.log.warn({ recovered }, 'recovered interrupted runs');
   }
+  const recoveredSandboxes = await sandboxManager.recoverActiveSandboxes();
+  if (recoveredSandboxes > 0) {
+    app.log.warn({ recoveredSandboxes }, 'stopped orphaned sandboxes');
+  }
+  sandboxManager.startReaper();
 
   const agentService = new AgentService(agents, skills, knowledge, models);
   const skillService = new SkillService(skills);
   const knowledgeService = new KnowledgeService(knowledge);
   const modelService = new ModelService(models, config);
-  const workflowService = new WorkflowService(workflows, agents);
+  const workflowService = new WorkflowService(workflows, agents, sandboxes);
   const taskService = new TaskService(tasks, runs, workflows, events, orchestrator);
 
   // Fastify copies the active error/not-found handler into a route's context
@@ -131,14 +170,30 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return sendFailure(reply, new AppError(404, 'NOT_FOUND', '接口不存在'));
   });
 
-  await app.register(cors, { origin: true });
+  const allowedOrigins = new Set(config.corsOrigins);
+  await app.register(cors, {
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.has(origin)) {
+        callback(null, true);
+        return;
+      }
+      callback(null, false);
+    },
+  });
 
   await registerAgentRoutes(app, agentService);
   await registerSkillRoutes(app, skillService);
   await registerKnowledgeRoutes(app, knowledgeService);
   await registerModelRoutes(app, modelService);
+  await registerSandboxRoutes(app, sandboxService);
+  await registerSandboxGateway(app, {
+    sandboxes,
+    models,
+    runs,
+    config,
+  });
   await registerWorkflowRoutes(app, workflowService);
-  await registerTaskRoutes(app, taskService);
+  await registerTaskRoutes(app, taskService, { corsOrigins: config.corsOrigins });
   await registerOverviewRoutes(app, {
     agents,
     skills,
@@ -152,11 +207,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     await app.register(fastifyStatic, { root: WEB_DIST });
   }
 
-  if (ownsDb) {
-    app.addHook('onClose', async () => {
+  app.addHook('onClose', async () => {
+    sandboxManager.stopReaper();
+    await orchestrator.shutdown();
+    if (ownsDb) {
       db.close();
-    });
-  }
+    }
+  });
 
   return app;
 }

@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   EVENT_TYPES,
+  SANDBOX_ACTIVE_STATUSES,
   type ApprovalDecision,
   type RunEvent,
   type StepRun,
@@ -12,6 +13,7 @@ import {
   formatDate,
   formatDuration,
   isActiveTask,
+  isTerminalTask,
   statusLabel,
 } from '../lib/format';
 import { Markdown } from '../components/ui/Markdown';
@@ -79,7 +81,30 @@ export function TaskDetailPage() {
   const detail = task.data;
   const run = detail?.run ?? null;
   const runId = run?.id ?? null;
+  const runStatus = run?.status ?? null;
   const steps = run?.steps ?? [];
+
+  const sandbox = useQuery({
+    queryKey: ['sandboxes', 'by-run', runId],
+    queryFn: ({ signal }) => api.sandboxes.list({ runId: runId ?? '' }, signal),
+    enabled: Boolean(runId),
+    refetchInterval: (query) => {
+      const item = query.state.data?.[0];
+      return item && (SANDBOX_ACTIVE_STATUSES as readonly string[]).includes(item.status)
+        ? 5000
+        : false;
+    },
+  });
+  const activeSandbox = sandbox.data?.[0] ?? null;
+
+  useEffect(() => {
+    setSelectedStepId(null);
+    setComment('');
+  }, [id]);
+
+  useEffect(() => {
+    setComment('');
+  }, [runId]);
 
   useEffect(() => {
     if (!run) return;
@@ -93,15 +118,61 @@ export function TaskDetailPage() {
     });
   }, [run]);
 
+  const seenIdsRef = useRef<Set<number>>(new Set());
+  const isTerminalRun = runStatus !== null && isTerminalTask(runStatus);
+
   useEffect(() => {
     setEvents([]);
     setLiveText({});
     setConnected(false);
+    seenIdsRef.current = new Set();
     if (!runId) return undefined;
 
-    const source = new EventSource(`/api/runs/${runId}/stream`);
+    // For already-finished runs, fetch historical events once instead of holding an idle SSE slot.
+    if (isTerminalRun) {
+      let cancelled = false;
+      void api.runs
+        .events(runId, 0, 2000)
+        .then((history) => {
+          if (cancelled) return;
+          for (const item of history) seenIdsRef.current.add(item.id);
+          setEvents(history);
+        })
+        .catch(() => undefined);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const source = new EventSource(`/api/runs/${encodeURIComponent(runId)}/stream`);
     source.onopen = () => setConnected(true);
     source.onerror = () => setConnected(false);
+
+    let invalidateTimer: ReturnType<typeof setTimeout> | undefined;
+    let pendingSandboxRefresh = false;
+    let pendingListRefresh = false;
+
+    const scheduleInvalidate = (refreshSandbox: boolean, refreshLists: boolean): void => {
+      if (refreshSandbox) pendingSandboxRefresh = true;
+      if (refreshLists) pendingListRefresh = true;
+      if (invalidateTimer !== undefined) return;
+      invalidateTimer = setTimeout(() => {
+        invalidateTimer = undefined;
+        const shouldSandbox = pendingSandboxRefresh;
+        const shouldLists = pendingListRefresh;
+        pendingSandboxRefresh = false;
+        pendingListRefresh = false;
+        void queryClient.invalidateQueries({ queryKey: ['task', id] });
+        if (shouldSandbox) {
+          void queryClient.invalidateQueries({ queryKey: ['sandboxes', 'by-run', runId] });
+          void queryClient.invalidateQueries({ queryKey: ['sandboxes'] });
+        }
+        if (shouldLists) {
+          void queryClient.invalidateQueries({ queryKey: ['tasks'] });
+          void queryClient.invalidateQueries({ queryKey: ['overview'] });
+        }
+      }, 120);
+    };
 
     const handle = (message: Event): void => {
       let event: RunEvent;
@@ -110,9 +181,9 @@ export function TaskDetailPage() {
       } catch {
         return;
       }
-      setEvents((current) =>
-        current.some((item) => item.id === event.id) ? current : [...current, event],
-      );
+      if (seenIdsRef.current.has(event.id)) return;
+      seenIdsRef.current.add(event.id);
+      setEvents((current) => [...current, event]);
 
       const stepRunId = event.stepRunId;
       if (event.type === 'STEP_DELTA' && stepRunId) {
@@ -133,17 +204,28 @@ export function TaskDetailPage() {
           return next;
         });
       }
-      void queryClient.invalidateQueries({ queryKey: ['task', id] });
+
+      const isSandboxEvent = event.type.startsWith('SANDBOX_');
+      const isTerminalEvent =
+        event.type === 'RUN_SUCCEEDED' ||
+        event.type === 'RUN_FAILED' ||
+        event.type === 'RUN_CANCELED';
+      scheduleInvalidate(isSandboxEvent || isTerminalEvent, isTerminalEvent);
+      if (isTerminalEvent) {
+        source.close();
+        setConnected(false);
+      }
     };
 
     for (const type of EVENT_TYPES) {
       source.addEventListener(type, handle);
     }
     return () => {
+      if (invalidateTimer !== undefined) clearTimeout(invalidateTimer);
       source.close();
       setConnected(false);
     };
-  }, [runId, id, queryClient]);
+  }, [runId, isTerminalRun, id, queryClient]);
 
   useEffect(() => {
     if (tab !== 'events') return;
@@ -261,7 +343,7 @@ export function TaskDetailPage() {
             )}
             {run ? <span className="mono">RUN #{run.runNumber}</span> : null}
             <span>创建于 {formatDate(detail.task.createdAt)}</span>
-            {runId ? (
+            {runId && !isTerminalRun ? (
               <span
                 className={`badge badge-${connected ? 'enabled' : 'canceled'} badge-plain`}
               >
@@ -500,6 +582,35 @@ export function TaskDetailPage() {
                       <dd>{run.error ?? '—'}</dd>
                     </dl>
                   </div>
+                  {activeSandbox ? (
+                    <div>
+                      <div className="prompt-label">
+                        <span>沙箱</span>
+                        <span className="row" style={{ gap: 7 }}>
+                          <StatusBadge status={activeSandbox.status} plain />
+                        </span>
+                      </div>
+                      <dl className="meta-grid">
+                        <dt>实例</dt>
+                        <dd>{activeSandbox.id}</dd>
+                        <dt>配置</dt>
+                        <dd>{activeSandbox.profileName}</dd>
+                        <dt>主机</dt>
+                        <dd>{activeSandbox.hostName}</dd>
+                        <dt>工作区</dt>
+                        <dd>{activeSandbox.workspaceRef ?? '—'}</dd>
+                        <dt>作业数</dt>
+                        <dd>{activeSandbox.jobCount}</dd>
+                        <dt>过期时间</dt>
+                        <dd>{activeSandbox.expiresAt ?? '—'}</dd>
+                        <dt>错误</dt>
+                        <dd>{activeSandbox.error ?? '—'}</dd>
+                      </dl>
+                      <Link className="btn btn-ghost btn-sm" to="/sandboxes">
+                        在沙箱管理中查看
+                      </Link>
+                    </div>
+                  ) : null}
                   {selectedStep ? (
                     <div>
                       <div className="prompt-label">

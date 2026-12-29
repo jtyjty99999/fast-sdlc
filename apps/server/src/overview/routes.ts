@@ -42,7 +42,7 @@ export async function registerOverviewRoutes(
         successRate,
       },
       executor: executorInfoForModel(deps.models.findDefault()),
-      recentTasks: deps.tasks.list().slice(0, 6),
+      recentTasks: deps.tasks.list({ limit: 6 }),
     };
     return sendOk(reply, data);
   });

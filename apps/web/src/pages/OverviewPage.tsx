@@ -160,8 +160,10 @@ export function OverviewPage() {
               </div>
               <p className="small muted" style={{ marginTop: 10, lineHeight: 1.6 }}>
                 {data.executor.kind === 'mock'
-                  ? '当前使用内置模拟执行器，每个角色会生成结构化 Markdown 产物。设置 ANTHROPIC_API_KEY 后可切换真实模型。'
-                  : '当前使用 Anthropic 真实模型执行步骤，密钥仅存在于服务端环境变量中。'}
+                  ? '当前使用内置模拟执行器，每个角色会生成结构化 Markdown 产物。可在「模型管理」中配置真实模型并设为默认。'
+                  : data.executor.kind === 'openai'
+                    ? '当前使用 OpenAI 兼容模型执行步骤；密钥仅在服务端使用，可在「模型管理」中调整端点与连接测试。'
+                    : '当前使用 Anthropic 真实模型执行步骤；密钥仅在服务端使用，可在「模型管理」中切换或测试连通性。'}
               </p>
             </div>
           </section>

@@ -7,14 +7,14 @@ AutoSDD 是一个最小可运行的 SDLC 系统：把 Agent、Workflow 与任务
 | [使用指南](guide/README.md) | 使用者 / 演示者 | 安装配置、页面操作、完整演示、常见问题，含全流程截图 |
 | [设计文档](design/README.md) | 开发者 / 评审者 | 架构、领域模型、执行引擎、API、前端、安全、测试、路线 |
 | [功能清单](FEATURES.md) | 产品 / 项目跟踪 | 已实现与待实现功能，逐项映射到设计文档与代码入口 |
-| [远程沙箱设计](design/11-sandbox.md) | 架构评审 | 远程 Bubblewrap 沙箱与沙箱管理的设计草案（未实现） |
+| [远程沙箱使用与验证](guide/sandbox.md) | 使用者 / 运维 | 启动 runner、登记主机、配置沙箱、绑定工作流、手动与自动化验证 |
 
 ## 快速入口
 
 - 想先把系统跑起来：看 [使用指南 · 快速开始](guide/README.md#1-快速开始)
 - 想知道某个功能是否已有：看 [功能清单](FEATURES.md)
 - 想理解一次任务如何执行：看 [执行引擎](design/04-execution.md) 与 [上下文管理](design/10-context.md)
-- 想评审远程沙箱方案：看 [远程沙箱设计](design/11-sandbox.md)
+- 想跑通远程沙箱：看 [远程沙箱使用与验证](guide/sandbox.md)，设计细节见 [远程沙箱设计](design/11-sandbox.md)
 
 ## 文档维护
 

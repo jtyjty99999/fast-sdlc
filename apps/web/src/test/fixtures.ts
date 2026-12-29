@@ -1,4 +1,4 @@
-import type { MatchCandidate, Model, StepRun, WorkflowSummary } from '@autosdd/shared';
+import type { MatchCandidate, Model, SandboxHost, StepRun, WorkflowSummary } from '@autosdd/shared';
 
 export function makeModel(overrides: Partial<Model> = {}): Model {
   return {
@@ -54,6 +54,8 @@ export function makeWorkflowSummary(overrides: Partial<WorkflowSummary> = {}): W
     tags: ['开发'],
     matchKeywords: ['新功能'],
     status: 'ENABLED',
+    sandboxProfileId: null,
+    sandboxProfileName: null,
     stepCount: 3,
     agentNames: ['需求分析师', '开发工程师'],
     updatedAt: '2026-10-01T08:00:00.000Z',
@@ -66,6 +68,25 @@ export function makeCandidate(overrides: Partial<MatchCandidate> = {}): MatchCan
     workflow: makeWorkflowSummary(),
     score: 13,
     reasons: ['场景匹配：功能开发', '关键词：新功能'],
+    ...overrides,
+  };
+}
+
+export function makeSandboxHost(overrides: Partial<SandboxHost> = {}): SandboxHost {
+  return {
+    id: 'sbh-1',
+    name: 'runner-01',
+    endpoint: 'http://127.0.0.1:4300',
+    status: 'ONLINE',
+    labels: {},
+    capacity: 4,
+    activeSandboxes: 0,
+    version: '1.0.0',
+    driver: 'mock',
+    hasToken: true,
+    lastHeartbeatAt: '2026-10-01T08:00:00.000Z',
+    createdAt: '2026-10-01T08:00:00.000Z',
+    updatedAt: '2026-10-01T08:00:00.000Z',
     ...overrides,
   };
 }

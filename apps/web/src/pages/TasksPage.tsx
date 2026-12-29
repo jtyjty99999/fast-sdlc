@@ -120,7 +120,7 @@ export function TasksPage() {
                     <td className="muted">{task.scenario || '—'}</td>
                     <td className="muted">{task.workflowName}</td>
                     <td>
-                      <StatusBadge status={task.status} />
+                      <StatusBadge status={task.status} domain="task" />
                     </td>
                     <td className="muted">
                       {task.currentStepName ??

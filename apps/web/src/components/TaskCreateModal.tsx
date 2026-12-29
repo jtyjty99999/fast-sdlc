@@ -34,14 +34,11 @@ export function TaskCreateModal({ open, onClose }: TaskCreateModalProps) {
   const [touched, setTouched] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const debouncedText = useDebounce(
-    `${form.title}\n${form.description}`.trim(),
-    400,
-  );
+  const rawText = `${form.title}\n${form.description}`.trim();
+  const debouncedText = useDebounce(rawText, 400);
   const debouncedScenario = useDebounce(form.scenario.trim(), 400);
 
   useEffect(() => {
-    if (!open) return;
     setForm(EMPTY);
     setWorkflowId(null);
     setTouched(false);
@@ -50,21 +47,24 @@ export function TaskCreateModal({ open, onClose }: TaskCreateModalProps) {
 
   const workflows = useQuery({
     queryKey: ['workflows'],
-    queryFn: api.workflows.list,
+    queryFn: ({ signal }) => api.workflows.list(signal),
     enabled: open,
   });
   const enabledWorkflows = (workflows.data ?? []).filter(
     (workflow) => workflow.status === 'ENABLED',
   );
 
-  const canMatch = debouncedText.length >= MATCH_MIN_CHARS;
+  const canMatch = rawText.length >= MATCH_MIN_CHARS && debouncedText === rawText;
   const matches = useQuery({
     queryKey: ['task-match', debouncedText, debouncedScenario],
-    queryFn: () =>
-      api.workflows.match({
-        text: debouncedText,
-        scenario: debouncedScenario || undefined,
-      }),
+    queryFn: ({ signal }) =>
+      api.workflows.match(
+        {
+          text: debouncedText,
+          scenario: debouncedScenario || undefined,
+        },
+        signal,
+      ),
     enabled: open && canMatch,
     staleTime: 10_000,
     retry: false,
@@ -76,23 +76,33 @@ export function TaskCreateModal({ open, onClose }: TaskCreateModalProps) {
   }, [open, touched, matches.data]);
 
   const create = useMutation({
-    mutationFn: async (shouldRun: boolean): Promise<Task> => {
+    mutationFn: async (
+      shouldRun: boolean,
+    ): Promise<{ task: Task; started: boolean; runError?: string }> => {
       const task = await api.tasks.create({
         title: form.title,
         description: form.description,
         scenario: form.scenario,
         workflowId: workflowId ?? undefined,
       });
-      if (!shouldRun) return task;
-      const detail = await api.tasks.run(task.id);
-      return detail.task;
+      if (!shouldRun) return { task, started: false };
+      try {
+        const detail = await api.tasks.run(task.id);
+        return { task: detail.task, started: true };
+      } catch (runError) {
+        return { task, started: false, runError: errorMessage(runError) };
+      }
     },
-    onSuccess: async (task, shouldRun) => {
+    onSuccess: async ({ task, started, runError }) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['tasks'] }),
         queryClient.invalidateQueries({ queryKey: ['overview'] }),
       ]);
-      toast.success(shouldRun ? '任务已创建并启动' : '任务已创建');
+      if (runError) {
+        toast.error(`任务已创建，但启动失败：${runError}`);
+      } else {
+        toast.success(started ? '任务已创建并启动' : '任务已创建');
+      }
       onClose();
       navigate(`/tasks/${task.id}`);
     },
@@ -127,6 +137,7 @@ export function TaskCreateModal({ open, onClose }: TaskCreateModalProps) {
       open={open}
       title="新建任务"
       onClose={onClose}
+      dismissible={!create.isPending}
       wide
       footer={
         <>

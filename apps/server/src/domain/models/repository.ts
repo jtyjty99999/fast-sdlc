@@ -2,6 +2,7 @@ import type { ModelProvider, ModelStatus } from '@autosdd/shared';
 import type { Db } from '../../db/database';
 import { nowIso } from '../../db/clock';
 import { newId } from '../../db/ids';
+import { likePattern } from '../../db/like';
 
 /**
  * Server-only view of a model. It carries the stored API key; never send this
@@ -78,8 +79,9 @@ export class ModelRepository {
     const clauses: string[] = [];
     const params: unknown[] = [];
     if (q) {
-      clauses.push('(m.name LIKE ? OR m.model_id LIKE ?)');
-      params.push(`%${q}%`, `%${q}%`);
+      clauses.push("(m.name LIKE ? ESCAPE '\\' OR m.model_id LIKE ? ESCAPE '\\')");
+      const pattern = likePattern(q);
+      params.push(pattern, pattern);
     }
     if (provider) {
       clauses.push('m.provider = ?');

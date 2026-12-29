@@ -2,6 +2,7 @@ import type { Task, TaskStatus } from '@autosdd/shared';
 import type { Db } from '../../db/database';
 import { nowIso } from '../../db/clock';
 import { newId } from '../../db/ids';
+import { likePattern } from '../../db/like';
 
 interface TaskRow {
   id: string;
@@ -31,6 +32,7 @@ const TASK_SELECT = `
 export interface TaskListFilter {
   status?: string;
   q?: string;
+  limit?: number;
 }
 
 export function mapTaskRow(row: TaskRow): Task {
@@ -60,12 +62,15 @@ export class TaskRepository {
       params.push(filter.status);
     }
     if (filter.q) {
-      clauses.push('(t.title LIKE ? OR t.description LIKE ?)');
-      params.push(`%${filter.q}%`, `%${filter.q}%`);
+      clauses.push("(t.title LIKE ? ESCAPE '\\' OR t.description LIKE ? ESCAPE '\\')");
+      const pattern = likePattern(filter.q);
+      params.push(pattern, pattern);
     }
     const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+    const limitClause =
+      typeof filter.limit === 'number' && filter.limit > 0 ? `LIMIT ${Math.floor(filter.limit)}` : '';
     const rows = this.db
-      .prepare(`${TASK_SELECT} ${where} ORDER BY t.created_at DESC`)
+      .prepare(`${TASK_SELECT} ${where} ORDER BY t.created_at DESC ${limitClause}`)
       .all(...params) as TaskRow[];
     return rows.map(mapTaskRow);
   }

@@ -26,6 +26,7 @@ export function ConfirmDialog({
       open={open}
       title={title}
       onClose={onCancel}
+      dismissible={!busy}
       footer={
         <>
           <Button onClick={onCancel} disabled={busy}>

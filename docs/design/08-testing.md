@@ -18,20 +18,21 @@
 - 服务端覆盖率门禁（`@vitest/coverage-v8`）：lines 75 / functions 75 / branches 70 / statements 75。
 - E2E 使用独立数据库 `apps/server/data/e2e.db`（端口 4100，启动前清理），`MOCK_DELAY_MS=5` 控制时长；要求先 `pnpm build`，server 直接托管 `apps/web/dist`。
 
-**当前实测（2026-10-31）**
+**当前实测（2026-12-29）**
 
 | 指标 | 结果 |
 |---|---|
-| 服务端测试 | 115 个测试全部通过 |
-| 服务端覆盖率 | statements 86.03%、branches 71.19%、functions 90.13%、lines 88.86% |
-| 前端组件测试 | 16 个测试全部通过 |
-| E2E | 2 条（任务全生命周期 + 模型连接测试）通过 |
+| 服务端测试 | 158 个测试全部通过（含安全加固、SSE 回放与重启恢复） |
+| 服务端覆盖率 | statements 85.65%、branches 71.29%、functions 91.15%、lines 89.09% |
+| 前端组件测试 | 25 个测试全部通过 |
+| Runner 测试 | 10 个测试全部通过（含 `bwrap` 隔离策略、`llm-proxy` 与 mock 完整链路） |
+| E2E | 3 条（任务全生命周期 + 模型连接测试 + 沙箱管理） |
 
 
 ## 验证清单
 
-- [x] `pnpm typecheck` 通过
-- [x] `pnpm test` 通过（server 115 + web 16）；覆盖率高于门禁
+- [x] `pnpm typecheck` 通过（5 个 workspace 包）
+- [x] `pnpm test` 通过（server 158 + web 25 + runner 10）；覆盖率高于门禁
 - [x] `pnpm build` 成功；`pnpm start` 单端口可访问（E2E 即以此形态运行）
 - [x] 创建 Agent 并挂载技能/知识，上下文预览顺序正确（集成测试覆盖）
 - [x] 创建含人工卡点的 Workflow，校验错误可见（集成测试覆盖）

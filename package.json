@@ -12,7 +12,7 @@
     "build": "pnpm --filter @autosdd/web build",
     "start": "pnpm --filter @autosdd/server start",
     "seed": "pnpm --filter @autosdd/server seed",
-    "test": "pnpm --filter @autosdd/server test && pnpm --filter @autosdd/web test",
+    "test": "pnpm --filter @autosdd/server test && pnpm --filter @autosdd/web test && pnpm --filter @autosdd/runner test",
     "test:coverage": "pnpm --filter @autosdd/server test:coverage",
     "e2e": "pnpm build && pnpm --filter @autosdd/e2e test",
     "docs:build": "node tools/docs-preview/build.mjs",

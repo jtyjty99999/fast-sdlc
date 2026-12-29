@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MODEL_PROVIDER_LABELS, type AgentInput, type AgentMountInput } from '@autosdd/shared';
@@ -42,27 +42,41 @@ export function AgentDetailPage() {
   const [skillIds, setSkillIds] = useState<string[]>([]);
   const [knowledgeIds, setKnowledgeIds] = useState<string[]>([]);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const syncedIdRef = useRef<string | null>(null);
+  const profileDirtyRef = useRef(false);
+  const mountsDirtyRef = useRef(false);
 
   useEffect(() => {
     if (!agent.data) return;
-    setForm({
-      name: agent.data.name,
-      role: agent.data.role,
-      description: agent.data.description,
-      systemPrompt: agent.data.systemPrompt,
-      modelId: agent.data.modelId ?? '',
-      status: agent.data.status,
-    });
-    setSkillIds(agent.data.skills.map((skill) => skill.id));
-    setKnowledgeIds(agent.data.knowledgeItems.map((item) => item.id));
+    const isNewAgent = syncedIdRef.current !== agent.data.id;
+    syncedIdRef.current = agent.data.id;
+
+    if (isNewAgent || !profileDirtyRef.current) {
+      setForm({
+        name: agent.data.name,
+        role: agent.data.role,
+        description: agent.data.description,
+        systemPrompt: agent.data.systemPrompt,
+        modelId: agent.data.modelId ?? '',
+        status: agent.data.status,
+      });
+      profileDirtyRef.current = false;
+    }
+    if (isNewAgent || !mountsDirtyRef.current) {
+      setSkillIds(agent.data.skills.map((skill) => skill.id));
+      setKnowledgeIds(agent.data.knowledgeItems.map((item) => item.id));
+      mountsDirtyRef.current = false;
+    }
   }, [agent.data]);
 
   const saveProfile = useMutation({
     mutationFn: (input: AgentInput) => api.agents.update(id, input),
     onSuccess: async () => {
+      profileDirtyRef.current = false;
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['agent', id] }),
         queryClient.invalidateQueries({ queryKey: ['agents'] }),
+        queryClient.invalidateQueries({ queryKey: ['models'] }),
         queryClient.invalidateQueries({ queryKey: ['agent-preview', id] }),
       ]);
       toast.success('Agent 资料已保存');
@@ -73,6 +87,7 @@ export function AgentDetailPage() {
   const saveMounts = useMutation({
     mutationFn: (input: AgentMountInput) => api.agents.setMounts(id, input),
     onSuccess: async () => {
+      mountsDirtyRef.current = false;
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['agent', id] }),
         queryClient.invalidateQueries({ queryKey: ['agents'] }),
@@ -89,6 +104,7 @@ export function AgentDetailPage() {
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['agents'] }),
+        queryClient.invalidateQueries({ queryKey: ['models'] }),
         queryClient.invalidateQueries({ queryKey: ['overview'] }),
       ]);
       toast.success('Agent 已删除');
@@ -101,9 +117,17 @@ export function AgentDetailPage() {
   if (agent.isError) return <ErrorBlock message={errorMessage(agent.error)} />;
   if (!agent.data || !form) return null;
 
+  const updateForm = (patch: Partial<AgentInput>): void => {
+    profileDirtyRef.current = true;
+    setForm((current) => (current ? { ...current, ...patch } : current));
+  };
+
   const toggle = (list: string[], setList: (next: string[]) => void, value: string): void => {
+    mountsDirtyRef.current = true;
     setList(list.includes(value) ? list.filter((item) => item !== value) : [...list, value]);
   };
+
+  const selectedModel = (models.data ?? []).find((model) => model.id === form.modelId);
 
   const submitProfile = (event: FormEvent): void => {
     event.preventDefault();
@@ -153,9 +177,7 @@ export function AgentDetailPage() {
                     id="detail-name"
                     className="input"
                     value={form.name}
-                    onChange={(event) =>
-                      setForm({ ...form, name: event.target.value })
-                    }
+                    onChange={(event) => updateForm({ name: event.target.value })}
                     maxLength={80}
                   />
                 </Field>
@@ -164,9 +186,7 @@ export function AgentDetailPage() {
                     id="detail-role"
                     className="input"
                     value={form.role}
-                    onChange={(event) =>
-                      setForm({ ...form, role: event.target.value })
-                    }
+                    onChange={(event) => updateForm({ role: event.target.value })}
                     maxLength={80}
                   />
                 </Field>
@@ -175,9 +195,7 @@ export function AgentDetailPage() {
                     id="detail-desc"
                     className="textarea"
                     value={form.description}
-                    onChange={(event) =>
-                      setForm({ ...form, description: event.target.value })
-                    }
+                    onChange={(event) => updateForm({ description: event.target.value })}
                     maxLength={1000}
                   />
                 </Field>
@@ -187,20 +205,24 @@ export function AgentDetailPage() {
                     className="textarea textarea-code"
                     style={{ minHeight: 130 }}
                     value={form.systemPrompt}
-                    onChange={(event) =>
-                      setForm({ ...form, systemPrompt: event.target.value })
-                    }
+                    onChange={(event) => updateForm({ systemPrompt: event.target.value })}
                     maxLength={30_000}
                   />
                 </Field>
-                <Field label="模型" htmlFor="detail-model" hint="执行该 Agent 的步骤时使用此模型。">
+                <Field
+                  label="模型"
+                  htmlFor="detail-model"
+                  hint={
+                    selectedModel?.status === 'DISABLED'
+                      ? '注意：当前绑定的模型已停用，保存或执行前请先切换为启用状态的模型。'
+                      : '执行该 Agent 的步骤时使用此模型。'
+                  }
+                >
                   <select
                     id="detail-model"
                     className="select"
                     value={form.modelId ?? ''}
-                    onChange={(event) =>
-                      setForm({ ...form, modelId: event.target.value })
-                    }
+                    onChange={(event) => updateForm({ modelId: event.target.value })}
                   >
                     {(form.modelId ?? '') === '' ? (
                       <option value="">跟随默认模型</option>
@@ -212,6 +234,7 @@ export function AgentDetailPage() {
                       .map((model) => (
                         <option key={model.id} value={model.id}>
                           {model.name}（{MODEL_PROVIDER_LABELS[model.provider]} · {model.modelId}）
+                          {model.status === 'DISABLED' ? ' [已停用]' : ''}
                         </option>
                       ))}
                   </select>
@@ -222,8 +245,7 @@ export function AgentDetailPage() {
                     className="select"
                     value={form.status}
                     onChange={(event) =>
-                      setForm({
-                        ...form,
+                      updateForm({
                         status: event.target.value === 'DISABLED' ? 'DISABLED' : 'ACTIVE',
                       })
                     }

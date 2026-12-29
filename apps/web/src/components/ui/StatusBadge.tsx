@@ -1,15 +1,16 @@
 import type { ReactNode } from 'react';
-import { statusLabel, statusTone } from '../../lib/format';
+import { statusLabel, statusTone, type StatusDomain } from '../../lib/format';
 
 interface StatusBadgeProps {
   status: string;
+  domain?: StatusDomain;
   plain?: boolean;
 }
 
-export function StatusBadge({ status, plain = false }: StatusBadgeProps) {
+export function StatusBadge({ status, domain, plain = false }: StatusBadgeProps) {
   return (
     <span className={`badge badge-${statusTone(status)}${plain ? ' badge-plain' : ''}`}>
-      {statusLabel(status)}
+      {statusLabel(status, domain)}
     </span>
   );
 }

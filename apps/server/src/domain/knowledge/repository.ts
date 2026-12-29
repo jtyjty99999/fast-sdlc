@@ -2,6 +2,7 @@ import type { KnowledgeItem, KnowledgeInput, KnowledgeType } from '@autosdd/shar
 import type { Db } from '../../db/database';
 import { nowIso } from '../../db/clock';
 import { newId } from '../../db/ids';
+import { likePattern } from '../../db/like';
 import { mapKnowledgeRow } from '../agents/repository';
 
 interface KnowledgeRow {
@@ -21,8 +22,11 @@ export class KnowledgeRepository {
     const clauses: string[] = [];
     const params: unknown[] = [];
     if (q) {
-      clauses.push('(title LIKE ? OR content_md LIKE ? OR tags_json LIKE ?)');
-      params.push(`%${q}%`, `%${q}%`, `%${q}%`);
+      clauses.push(
+        "(title LIKE ? ESCAPE '\\' OR content_md LIKE ? ESCAPE '\\' OR tags_json LIKE ? ESCAPE '\\')",
+      );
+      const pattern = likePattern(q);
+      params.push(pattern, pattern, pattern);
     }
     if (type) {
       clauses.push('type = ?');

@@ -1,6 +1,6 @@
 # 功能清单
 
-> 最后更新：2026-10-31
+> 最后更新：2026-11-06
 > 状态图例：✅ 已实现 · 📐 设计完成、未实现 · 📋 计划中
 > 维护约定：新增/调整功能时，同步更新本表、对应设计文档与使用指南；设计文档描述**当前实现**，草案单独标注。
 
@@ -36,7 +36,7 @@
 | ✅ 任务执行 | 创建、启动、逐步执行、终态收敛、失败与死锁检测 | [执行引擎](design/04-execution.md) | `apps/server/src/execution/orchestrator.ts` |
 | ✅ 人工审批 | 步骤产物生成后暂停，通过后继续、驳回终止 | [领域模型](design/03-domain-model.md) · [使用指南](guide/README.md#72-实时执行与人工审批) | `apps/server/src/execution/orchestrator.ts` |
 | ✅ 取消与重跑 | 取消活跃 run；终态任务创建新 run，旧 run 只读 | [执行引擎](design/04-execution.md) | `apps/server/src/execution/orchestrator.ts` |
-| ✅ 重启恢复 | 进行中 run 标记 `SERVER_RESTARTED`；待审批 run 保留并可继续 | [执行引擎](design/04-execution.md) | `apps/server/src/execution/recovery.ts` |
+| ✅ 重启恢复 | 进行中 run 标记 `SERVER_RESTARTED`；待审批 run 保留并可继续 | [执行引擎](design/04-execution.md) | `apps/server/src/execution/orchestrator.ts` |
 | ✅ 超时控制 | 每步 `AbortSignal` 超时（默认 300s，可配置） | [执行引擎](design/04-execution.md) | `apps/server/src/execution/orchestrator.ts` |
 | ✅ 独立文档工作流 | 「代码文档编写与评审」：文档编写 → 架构师对照代码评审 | [产品定位](design/01-product.md#演示数据) · [使用指南](guide/README.md#8-用代码文档编写与评审工作流写文档) | `apps/server/src/db/seed-data.ts` |
 
@@ -45,7 +45,7 @@
 | 功能 | 说明 | 文档 | 代码入口 |
 |---|---|---|---|
 | ✅ 总览 | Agent/Skill/知识/工作流计数、成功率、最近任务、执行器信息 | [前端设计](design/06-frontend.md) | `apps/server/src/overview/` · `apps/web/src/pages/OverviewPage.tsx` |
-| ✅ SSE 实时输出 | 状态事件 + 流式增量；支持 `Last-Event-ID` / `?after=` 回放与心跳 | [API 与事件](design/05-api.md) | `apps/server/src/execution/run-events.ts` · `apps/web/src/api/sse.ts` |
+| ✅ SSE 实时输出 | 状态事件 + 流式增量；支持 `Last-Event-ID` / `?after=` 分页回放与心跳 | [API 与事件](design/05-api.md) | `apps/server/src/execution/run-events.ts` · `apps/server/src/domain/tasks/routes.ts` · `apps/web/src/pages/TaskDetailPage.tsx` |
 | ✅ 任务详情 | 步骤时间线、产物、输入上下文、事件、元数据、审批横幅 | [前端设计](design/06-frontend.md) · [使用指南](guide/README.md#7-任务) | `apps/web/src/pages/TaskDetailPage.tsx` |
 | ✅ 统一错误体验 | `{ok,data}` / `{ok:false,error}` 信封；错误码与可操作提示 | [API 与事件](design/05-api.md) | `apps/server/src/http/` |
 | ✅ 演示种子数据 | 7 Agent、9 Skill、8 知识、4 工作流、2 模型、3 任务 | [产品定位](design/01-product.md#演示数据) | `apps/server/src/db/seed-data.ts` |
@@ -56,9 +56,23 @@
 | 功能 | 说明 | 文档 | 代码入口 |
 |---|---|---|---|
 | ✅ 类型共享 | 前后端共享领域类型、zod schema 与状态常量 | [总体架构](design/02-architecture.md) | `packages/shared/` |
-| ✅ 数据库迁移 | 顺序 SQL + `schema_migrations`，现有 `001_init`、`002_models` | [领域模型](design/03-domain-model.md) | `apps/server/src/db/migrations/` |
+| ✅ 数据库迁移 | 顺序 SQL + `schema_migrations`，现有 `001_init`、`002_models`、`003_sandboxes`、`004_sandbox_token_index` | [领域模型](design/03-domain-model.md) | `apps/server/src/db/migrations/` |
 | ✅ 测试体系 | 单元 + 集成 + 组件 + Playwright E2E；覆盖率门禁 | [测试策略](design/08-testing.md) | `apps/server/test/` · `apps/web/src/**/*.test.tsx` · `e2e/` |
 | ✅ 本地安全边界 | 默认 127.0.0.1、无鉴权、Key 不回传、Markdown 不渲染 HTML | [安全与边界](design/07-security.md) | `apps/server/src/config.ts` · `apps/web/src/components/Markdown.tsx` |
+
+### 远程沙箱
+
+> 启动 runner、登记主机、绑定工作流以及手动/自动化验证步骤见 [远程沙箱使用与验证](guide/sandbox.md)。
+
+| 功能 | 说明 | 文档 | 代码入口 |
+|---|---|---|---|
+| ✅ 沙箱 Profile | 默认 Node 22 Profile；资源、网络模式、TTL、镜像引用可编辑；被工作流引用时禁止删除 | [远程沙箱设计](design/11-sandbox.md) | `apps/server/src/domain/sandboxes/` |
+| ✅ 沙箱主机管理 | 主机注册、一次性令牌、健康检查置 `ONLINE`、排空/恢复、容量调度 | [远程沙箱设计](design/11-sandbox.md#6-沙箱领域模型) | `apps/server/src/domain/sandboxes/` |
+| ✅ 沙箱实例生命周期 | 每 run 一个沙箱，`ALLOCATING → READY → RUNNING → STOPPING → STOPPED`，控制面与 runner 双侧 TTL 回收与事件流 | [远程沙箱设计](design/11-sandbox.md#62-状态机) | `apps/server/src/domain/sandboxes/manager.ts` |
+| ✅ 沙箱内执行 | 绑定 Profile 的步骤交给 runner 执行；无主机/准备失败时明确失败，绝不回退宿主机 | [远程沙箱设计](design/11-sandbox.md#11-编排器集成) | `apps/server/src/execution/orchestrator.ts` |
+| ✅ LLM Gateway | 每沙箱短期 `sandboxToken`，模型 Key 只留在控制面；令牌不出现在 API/日志 | [远程沙箱设计](design/11-sandbox.md#105-llm-gateway) · [安全与边界](design/07-security.md) | `apps/server/src/domain/sandboxes/gateway.ts` |
+| ✅ 独立 Runner | `apps/runner`：HTTP 控制协议、`mock` / `bwrap` 驱动、单次 LLM 调用 Runtime | [Runner 说明](../apps/runner/README.md) | `apps/runner/` |
+| ✅ 沙箱管理界面 | `/sandboxes` 实例/主机/Profile 三页签；工作流选择执行环境；任务详情展示沙箱信息 | [远程沙箱设计](design/11-sandbox.md#13-沙箱管理界面与-api) | `apps/web/src/pages/SandboxesPage.tsx` |
 
 ---
 
@@ -68,12 +82,9 @@
 
 | 功能 | 说明 | 文档 | 状态 |
 |---|---|---|---|
-| 📐 远程沙箱执行 | Agent 在远程 Linux 主机的 Bubblewrap 沙箱内运行，控制面/数据面分离 | [远程沙箱设计](design/11-sandbox.md) | 设计草案，待评审 |
-| 📐 沙箱管理 | 主机注册/心跳/排空、Profile、实例生命周期、TTL、配额、对账 | [沙箱管理](design/11-sandbox.md#6-沙箱领域模型) · [管理界面](design/11-sandbox.md#13-沙箱管理界面与-api) | 设计草案 |
-| 📐 沙箱内 Agent Runtime | 工具循环（文件读写、检索、命令执行）、事件回传、产物收集 | [Agent Runtime](design/11-sandbox.md#10-沙箱内-agent-runtime) | 设计草案 |
-| 📐 Runner 协议 | 出站 mTLS、注册、心跳、任务租约、事件与结果上报 | [Runner 协议](design/11-sandbox.md#8-runner-协议控制面--runner) | 设计草案 |
-| 📐 LLM Gateway | 沙箱通过 Unix Socket 访问模型，Key 不进入沙箱 | [LLM Gateway](design/11-sandbox.md#105-llm-gateway) | 设计草案 |
-| 📐 沙箱 UI/API | `/sandboxes` 主机/Profile/实例管理页与控制面 API | [沙箱管理界面与 API](design/11-sandbox.md#13-沙箱管理界面与-api) | 设计草案 |
+| 📐 沙箱内工具循环 | 文件读写、检索、命令执行、产物收集与 workspace 延续 | [Agent Runtime](design/11-sandbox.md#10-沙箱内-agent-runtime) | 设计完成，待实现 |
+| 📐 Runner 租约与 mTLS | 出站注册、心跳、任务租约；替换 Phase 1 的控制面 HTTP 调用 | [Runner 协议](design/11-sandbox.md#8-runner-协议控制面--runner) | 设计完成，待实现 |
+| 📐 沙箱资源隔离加固 | cgroups、seccomp、网络代理白名单、OCI rootfs 分发 | [隔离细节](design/11-sandbox.md#94-资源限制) | 设计完成，待实现 |
 
 ### 计划中
 
@@ -108,5 +119,6 @@
 | [测试策略](design/08-testing.md) | 测试分层、覆盖率门禁、验证清单 |
 | [后续路线](design/09-roadmap.md) | 已知限制与演进方向 |
 | [上下文管理](design/10-context.md) | 上下文来源、预算、跨步骤共享与限制 |
-| [远程沙箱设计](design/11-sandbox.md) | 沙箱架构、领域模型、Runner、bubblewrap、安全（草案） |
+| [远程沙箱设计](design/11-sandbox.md) | 沙箱架构、领域模型、Runner、bubblewrap、安全（Phase 1 已实现） |
+| [远程沙箱使用与验证](guide/sandbox.md) | runner 启动、主机登记、Profile、手动清单、自动化验证、bwrap 部署 |
 | [使用指南](guide/README.md) | 安装配置、页面操作、完整演示与排查 |

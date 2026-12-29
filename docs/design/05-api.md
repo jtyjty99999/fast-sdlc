@@ -115,7 +115,7 @@
 
 ```
 id: 42
-event: run
+event: STEP_STARTED
 data: {"id":42,"runId":"01J...","stepRunId":"01J...","type":"STEP_STARTED","message":"架构设计 开始执行","payload":{"stepKey":"s2"},"createdAt":"2026-10-30T..."}
 ```
 
@@ -126,13 +126,16 @@ data: {"id":42,"runId":"01J...","stepRunId":"01J...","type":"STEP_STARTED","mess
 | RUN_STARTED | run 创建并开始 |
 | STEP_READY | 步骤依赖满足，进入就绪 |
 | STEP_STARTED | 步骤开始执行 |
-| STEP_DELTA | 流式文本（**仅实时，不落库**） |
+| STEP_DELTA | 流式文本增量（写入 `run_events`，断线重连可按游标分页回放） |
 | STEP_OUTPUT | 最终产物已保存（payload 含字符数） |
 | APPROVAL_REQUESTED | 命中人工卡点 |
 | APPROVAL_DECIDED | 审批结果 |
 | STEP_SUCCEEDED / STEP_FAILED | 步骤终态 |
 | RUN_SUCCEEDED / RUN_FAILED / RUN_CANCELED | run 终态 |
+| SANDBOX_ALLOCATING / SANDBOX_READY / SANDBOX_STOPPING / SANDBOX_STOPPED / SANDBOX_FAILED | 远程沙箱生命周期事件 |
 | LOG | 过程日志 |
 
-SSE 连接流程：先订阅内存事件 → 回放 `Last-Event-ID` 之后的数据库事件 → 按 id 去重推送 → 进入实时；每 15 秒发送心跳注释 `: ping`。
+SSE 连接流程：先订阅内存事件 → 按批次分页回放 `Last-Event-ID` / `?after=` 之后的全部数据库事件 → 按 id 去重推送 → 进入实时；每 15 秒发送心跳注释 `: ping`。
+
+> 远程沙箱管理 API（`/api/sandboxes*`、`/api/sandbox-profiles*`、`/api/sandbox-hosts*`）与内部 LLM 网关（`POST /internal/sandbox/llm`）详见 [远程沙箱执行设计](11-sandbox.md)。
 

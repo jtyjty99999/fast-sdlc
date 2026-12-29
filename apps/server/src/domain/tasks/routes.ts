@@ -1,3 +1,4 @@
+import type { ServerResponse } from 'node:http';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
@@ -8,6 +9,7 @@ import {
   type RunEvent,
   type TaskInput,
 } from '@autosdd/shared';
+import { AppError } from '../../http/errors';
 import { parseBody, parseQuery, sendOk } from '../../http/respond';
 import type { TaskService } from './service';
 
@@ -30,20 +32,38 @@ const listQuerySchema = z.object({
 
 const eventsQuerySchema = z.object({
   after: z.coerce.number().int().min(0).optional(),
+  limit: z.coerce.number().int().min(1).max(2000).optional(),
 });
 
 const SSE_HEARTBEAT_MS = 15_000;
+const SSE_REPLAY_BATCH_SIZE = 1000;
+const MAX_SSE_CLIENTS = 100;
 
-function writeSse(raw: NodeJS.WritableStream, event: RunEvent): void {
+function writeSse(raw: ServerResponse, event: RunEvent): void {
+  if (raw.destroyed || raw.writableEnded) return;
   raw.write(`id: ${event.id}\n`);
   raw.write(`event: ${event.type}\n`);
   raw.write(`data: ${JSON.stringify(event)}\n\n`);
 }
 
+export interface TaskRouteOptions {
+  corsOrigins?: readonly string[];
+}
+
 export async function registerTaskRoutes(
   app: FastifyInstance,
   service: TaskService,
+  options: TaskRouteOptions = {},
 ): Promise<void> {
+  const activeStreams = new Set<() => void>();
+
+  app.addHook('onClose', async () => {
+    for (const closeStream of [...activeStreams]) {
+      closeStream();
+    }
+    activeStreams.clear();
+  });
+
   app.get('/api/tasks', async (request, reply) => {
     const query = parseQuery(listQuerySchema, request.query);
     return sendOk(reply, service.list(query));
@@ -76,12 +96,19 @@ export async function registerTaskRoutes(
 
   app.get<{ Params: RunParams }>('/api/runs/:runId/events', async (request, reply) => {
     const query = parseQuery(eventsQuerySchema, request.query);
-    return sendOk(reply, service.listEvents(request.params.runId, query.after ?? 0));
+    return sendOk(
+      reply,
+      service.listEvents(request.params.runId, query.after ?? 0, query.limit ?? 1000),
+    );
   });
 
   app.get<{ Params: RunParams }>('/api/runs/:runId/stream', (request, reply) => {
     const { runId } = request.params;
     service.getRun(runId);
+
+    if (activeStreams.size >= MAX_SSE_CLIENTS) {
+      throw new AppError(429, 'TOO_MANY_STREAMS', '当前实时事件流连接数已达上限，请稍后再试');
+    }
 
     const query = parseQuery(eventsQuerySchema, request.query);
     const header = request.headers['last-event-id'];
@@ -91,26 +118,36 @@ export async function registerTaskRoutes(
       Number.isFinite(headerCursor) ? headerCursor : 0,
     );
 
-    reply.hijack();
-    reply.raw.writeHead(200, {
+    const headers: Record<string, string> = {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache, no-transform',
       Connection: 'keep-alive',
       'X-Accel-Buffering': 'no',
-    });
+    };
+    const origin = request.headers.origin;
+    if (origin && options.corsOrigins?.includes(origin)) {
+      headers['Access-Control-Allow-Origin'] = origin;
+      headers.Vary = 'Origin';
+    }
+
+    reply.hijack();
+    reply.raw.writeHead(200, headers);
     reply.raw.write(': connected\n\n');
 
     let cursor = initialCursor;
     let replaying = true;
+    let closed = false;
     const buffered: RunEvent[] = [];
 
     const send = (event: RunEvent): void => {
+      if (closed || reply.raw.destroyed || reply.raw.writableEnded) return;
       if (event.id <= cursor) return;
       cursor = event.id;
       writeSse(reply.raw, event);
     };
 
     const unsubscribe = service.subscribe(runId, (event) => {
+      if (closed) return;
       if (replaying) {
         buffered.push(event);
         return;
@@ -119,25 +156,53 @@ export async function registerTaskRoutes(
     });
 
     const heartbeat = setInterval(() => {
+      if (closed || reply.raw.destroyed || reply.raw.writableEnded) {
+        cleanup();
+        return;
+      }
       reply.raw.write(': ping\n\n');
     }, SSE_HEARTBEAT_MS);
     heartbeat.unref?.();
 
     const cleanup = (): void => {
+      if (closed) return;
+      closed = true;
       clearInterval(heartbeat);
       unsubscribe();
+      activeStreams.delete(closeStream);
     };
+
+    const closeStream = (): void => {
+      cleanup();
+      if (!reply.raw.destroyed && !reply.raw.writableEnded) {
+        reply.raw.end();
+      }
+    };
+
+    activeStreams.add(closeStream);
     request.raw.on('close', cleanup);
+    reply.raw.on('close', cleanup);
     reply.raw.on('error', cleanup);
 
-    for (const event of service.listEvents(runId, initialCursor)) {
-      send(event);
+    try {
+      // Paginate through all historical events so large runs never silently drop events.
+      let replayCursor = initialCursor;
+      while (!closed) {
+        const batch = service.listEvents(runId, replayCursor, SSE_REPLAY_BATCH_SIZE);
+        for (const event of batch) {
+          send(event);
+        }
+        if (batch.length < SSE_REPLAY_BATCH_SIZE) break;
+        replayCursor = batch[batch.length - 1]!.id;
+      }
+      replaying = false;
+      for (const event of buffered.sort((a, b) => a.id - b.id)) {
+        send(event);
+      }
+      buffered.length = 0;
+    } catch {
+      closeStream();
     }
-    replaying = false;
-    for (const event of buffered.sort((a, b) => a.id - b.id)) {
-      send(event);
-    }
-    buffered.length = 0;
   });
 
   app.post<{ Params: RunStepParams }>(

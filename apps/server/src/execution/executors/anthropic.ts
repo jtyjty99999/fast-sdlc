@@ -27,6 +27,7 @@ export class AnthropicExecutor implements AgentExecutor {
     this.client = new Anthropic({
       apiKey: options.apiKey,
       ...(options.baseURL ? { baseURL: options.baseURL } : {}),
+      fetch: (url, init) => fetch(url, { ...init, redirect: 'error' }),
     });
   }
 

@@ -2,6 +2,7 @@ import type { Skill, SkillInput } from '@autosdd/shared';
 import type { Db } from '../../db/database';
 import { nowIso } from '../../db/clock';
 import { newId } from '../../db/ids';
+import { likePattern } from '../../db/like';
 import { mapSkillRow } from '../agents/repository';
 
 interface SkillRow {
@@ -21,8 +22,11 @@ export class SkillRepository {
     const clauses: string[] = [];
     const params: unknown[] = [];
     if (q) {
-      clauses.push('(name LIKE ? OR description LIKE ? OR instructions_md LIKE ?)');
-      params.push(`%${q}%`, `%${q}%`, `%${q}%`);
+      clauses.push(
+        "(name LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\' OR instructions_md LIKE ? ESCAPE '\\')",
+      );
+      const pattern = likePattern(q);
+      params.push(pattern, pattern, pattern);
     }
     if (category) {
       clauses.push('category = ?');

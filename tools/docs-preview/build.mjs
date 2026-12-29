@@ -27,7 +27,7 @@ const DESIGN_DOCS = [
   { num: '08', slug: 'testing', title: '测试策略与验证', navTitle: '测试策略', status: 'done', statusLabel: '已实现' },
   { num: '09', slug: 'roadmap', title: '已知限制与后续路线', navTitle: '后续路线', status: 'planned', statusLabel: '计划中' },
   { num: '10', slug: 'context', title: '工作流上下文管理设计', navTitle: '上下文管理', status: 'done', statusLabel: '已实现' },
-  { num: '11', slug: 'sandbox', title: '远程沙箱执行设计（草案）', navTitle: '远程沙箱', status: 'draft', statusLabel: '设计草案' }
+  { num: '11', slug: 'sandbox', title: '远程沙箱执行设计', navTitle: '远程沙箱', status: 'done', statusLabel: 'Phase 1 已实现' }
 ];
 
 const DESIGN_PATHS = DESIGN_DOCS.map((doc) => `docs/design/${doc.num}-${doc.slug}.md`);
@@ -36,6 +36,7 @@ const DOC_PATHS = [
   'README.md',
   'docs/README.md',
   'docs/guide/README.md',
+  'docs/guide/sandbox.md',
   'docs/design/README.md',
   ...DESIGN_PATHS,
   'docs/FEATURES.md'
@@ -45,6 +46,7 @@ const META = {
   'README.md': { group: 'start', groupLabel: '开始', navTitle: '项目主页', eyebrow: '项目主页', status: 'plain', statusLabel: '文档' },
   'docs/README.md': { group: 'start', groupLabel: '开始', navTitle: '文档总览', eyebrow: '文档总览', status: 'plain', statusLabel: '索引' },
   'docs/guide/README.md': { group: 'start', groupLabel: '开始', navTitle: '使用指南', eyebrow: '使用指南', status: 'plain', statusLabel: '指南' },
+  'docs/guide/sandbox.md': { group: 'start', groupLabel: '开始', navTitle: '远程沙箱使用', eyebrow: '使用指南 · 沙箱', status: 'plain', statusLabel: '指南' },
   'docs/design/README.md': { group: 'design', groupLabel: '设计文档', navTitle: '设计索引', eyebrow: '设计文档', status: 'plain', statusLabel: '索引' },
   'docs/FEATURES.md': { group: 'features', groupLabel: '功能', navTitle: '功能清单', eyebrow: '功能清单', status: 'plain', statusLabel: '清单' }
 };
@@ -58,7 +60,7 @@ for (const doc of DESIGN_DOCS) {
 }
 
 const GROUPS = [
-  { label: '开始', keys: ['README.md', 'docs/README.md', 'docs/guide/README.md'] },
+  { label: '开始', keys: ['README.md', 'docs/README.md', 'docs/guide/README.md', 'docs/guide/sandbox.md'] },
   { label: '设计文档', keys: ['docs/design/README.md', ...DESIGN_PATHS] },
   { label: '功能', keys: ['docs/FEATURES.md'] }
 ];

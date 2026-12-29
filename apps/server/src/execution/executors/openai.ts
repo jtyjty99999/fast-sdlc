@@ -1,4 +1,4 @@
-import { DEFAULT_MODEL_MAX_TOKENS } from '@autosdd/shared';
+import { DEFAULT_MODEL_MAX_TOKENS, isMetadataHost } from '@autosdd/shared';
 import { AppError } from '../../http/errors';
 import type {
   AgentExecutor,
@@ -8,8 +8,10 @@ import type {
 } from '../types';
 import { emptyOutputError } from './empty-output';
 
-const ERROR_BODY_LIMIT = 500;
+const ERROR_BODY_LIMIT = 4096;
 const ERROR_MESSAGE_LIMIT = 300;
+const MAX_SSE_BUFFER_CHARS = 2 * 1024 * 1024;
+const MAX_OUTPUT_CHARS = 2 * 1024 * 1024;
 
 interface OpenAIChatChunk {
   choices?: Array<{
@@ -41,10 +43,38 @@ function normalizeEndpoint(baseUrl: string): string {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     throw new AppError(400, 'INVALID_BASE_URL', 'Base URL 必须是 http(s) 地址');
   }
+  if (isMetadataHost(url.hostname)) {
+    throw new AppError(400, 'INVALID_BASE_URL', 'Base URL 不允许指向本机元数据地址');
+  }
   const path = url.pathname.replace(/\/+$/, '');
   url.pathname = path.endsWith('/chat/completions') ? path : `${path}/chat/completions`;
   url.hash = '';
   return url.toString();
+}
+
+async function readBoundedText(response: Response, maxBytes: number): Promise<string> {
+  if (!response.body) {
+    return (await response.text().catch(() => '')).slice(0, maxBytes);
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let result = '';
+  let read = 0;
+  try {
+    while (read < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const take = value.subarray(0, Math.min(value.byteLength, maxBytes - read));
+      read += take.byteLength;
+      result += decoder.decode(take, { stream: true });
+      if (read >= maxBytes) break;
+    }
+    result += decoder.decode();
+    return result;
+  } finally {
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
 }
 
 function errorDetail(raw: string): string {
@@ -100,6 +130,9 @@ async function* readSseData(body: ReadableStream<Uint8Array>): AsyncGenerator<st
         if (payload !== undefined) yield payload;
         newlineIndex = buffer.indexOf('\n');
       }
+      if (buffer.length > MAX_SSE_BUFFER_CHARS) {
+        throw new AppError(502, 'LLM_ERROR', '模型流式响应单行超过上限');
+      }
     }
 
     buffer += decoder.decode();
@@ -111,6 +144,7 @@ async function* readSseData(body: ReadableStream<Uint8Array>): AsyncGenerator<st
     const trailing = takePayload();
     if (trailing !== undefined) yield trailing;
   } finally {
+    await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
 }
@@ -161,7 +195,7 @@ export class OpenAICompatibleExecutor implements AgentExecutor {
     });
 
     if (!response.ok) {
-      const raw = await response.text().catch(() => '');
+      const raw = await readBoundedText(response, ERROR_BODY_LIMIT).catch(() => '');
       const detail = errorDetail(raw);
       throw new AppError(
         502,
@@ -192,6 +226,9 @@ export class OpenAICompatibleExecutor implements AgentExecutor {
       }
       const delta = chunk.choices?.[0]?.delta?.content;
       if (typeof delta === 'string' && delta.length > 0) {
+        if (outputMd.length + delta.length > MAX_OUTPUT_CHARS) {
+          throw new AppError(502, 'LLM_ERROR', '模型输出超过单步最大字符限制');
+        }
         outputMd += delta;
         emit({ type: 'delta', text: delta });
       }

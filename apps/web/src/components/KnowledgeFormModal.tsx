@@ -63,6 +63,8 @@ export function KnowledgeFormModal({ open, item, onClose }: KnowledgeFormModalPr
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['knowledge'] }),
+        queryClient.invalidateQueries({ queryKey: ['agent'] }),
+        queryClient.invalidateQueries({ queryKey: ['agent-preview'] }),
         queryClient.invalidateQueries({ queryKey: ['overview'] }),
       ]);
       toast.success(item ? '知识条目已更新' : '知识条目已创建');
@@ -91,19 +93,25 @@ export function KnowledgeFormModal({ open, item, onClose }: KnowledgeFormModalPr
       open={open}
       title={item ? '编辑知识' : '新建知识'}
       onClose={onClose}
+      dismissible={!mutation.isPending}
       wide
       footer={
         <>
           <Button onClick={onClose} disabled={mutation.isPending}>
             取消
           </Button>
-          <Button variant="primary" onClick={submit} disabled={mutation.isPending}>
+          <Button
+            variant="primary"
+            type="submit"
+            form="knowledge-form"
+            disabled={mutation.isPending}
+          >
             {mutation.isPending ? '保存中…' : '保存知识'}
           </Button>
         </>
       }
     >
-      <form className="form-grid" onSubmit={submit}>
+      <form id="knowledge-form" className="form-grid" onSubmit={submit} noValidate>
         {error ? <div className="form-error span-2">{error}</div> : null}
         <Field label="标题" htmlFor="knowledge-title">
           <input

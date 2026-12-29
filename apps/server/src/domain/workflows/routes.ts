@@ -2,8 +2,10 @@ import type { FastifyInstance } from 'fastify';
 import {
   matchInputSchema,
   workflowInputSchema,
+  workflowValidateDraftSchema,
   type MatchInput,
   type WorkflowInput,
+  type WorkflowValidateDraftInput,
 } from '@autosdd/shared';
 import { parseBody, sendOk } from '../../http/respond';
 import type { WorkflowService } from './service';
@@ -42,7 +44,20 @@ export async function registerWorkflowRoutes(
     return sendOk(reply, { deleted: true });
   });
 
-  app.post<{ Params: IdParams }>('/api/workflows/:id/validate', async (request, reply) =>
-    sendOk(reply, service.validate(request.params.id)),
-  );
+  app.post('/api/workflows/validate', async (request, reply) => {
+    const input = parseBody<WorkflowValidateDraftInput>(workflowValidateDraftSchema, request.body);
+    return sendOk(reply, service.validateDraft(input.steps));
+  });
+
+  app.post<{ Params: IdParams }>('/api/workflows/:id/validate', async (request, reply) => {
+    const hasSteps =
+      request.body !== undefined &&
+      request.body !== null &&
+      typeof request.body === 'object' &&
+      'steps' in request.body;
+    const draftSteps = hasSteps
+      ? parseBody<WorkflowValidateDraftInput>(workflowValidateDraftSchema, request.body).steps
+      : undefined;
+    return sendOk(reply, service.validate(request.params.id, draftSteps));
+  });
 }

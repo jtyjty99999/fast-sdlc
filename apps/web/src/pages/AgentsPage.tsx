@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Agent } from '@autosdd/shared';
 import { api, errorMessage } from '../lib/api';
 import { initials } from '../lib/format';
+import { useDebounce } from '../lib/useDebounce';
 import { AgentFormModal } from '../components/AgentFormModal';
 import { Button } from '../components/ui/Button';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
@@ -20,9 +21,11 @@ export function AgentsPage() {
   const toast = useToast();
   const navigate = useNavigate();
 
+  const debouncedQuery = useDebounce(query, 300);
+
   const agents = useQuery({
-    queryKey: ['agents', query],
-    queryFn: () => api.agents.list(query || undefined),
+    queryKey: ['agents', debouncedQuery],
+    queryFn: ({ signal }) => api.agents.list(debouncedQuery || undefined, signal),
   });
 
   const remove = useMutation({
@@ -30,6 +33,7 @@ export function AgentsPage() {
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['agents'] }),
+        queryClient.invalidateQueries({ queryKey: ['models'] }),
         queryClient.invalidateQueries({ queryKey: ['overview'] }),
       ]);
       toast.success('Agent 已删除');
@@ -41,8 +45,9 @@ export function AgentsPage() {
   const closeCreate = (): void => {
     setCreating(false);
     if (searchParams.has('new')) {
-      searchParams.delete('new');
-      setSearchParams(searchParams, { replace: true });
+      const next = new URLSearchParams(searchParams);
+      next.delete('new');
+      setSearchParams(next, { replace: true });
     }
   };
 
@@ -119,6 +124,9 @@ export function AgentsPage() {
                 <div className="row" style={{ gap: 4 }}>
                   <Button size="sm" variant="ghost" onClick={() => setEditing(agent)}>
                     编辑
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setDeleting(agent)}>
+                    删除
                   </Button>
                   <Button size="sm" variant="ghost" onClick={() => navigate(`/agents/${agent.id}`)}>
                     打开 →

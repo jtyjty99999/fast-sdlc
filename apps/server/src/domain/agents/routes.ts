@@ -1,26 +1,29 @@
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
 import {
   agentInputSchema,
   agentMountInputSchema,
   type AgentInput,
   type AgentMountInput,
 } from '@autosdd/shared';
-import { parseBody, sendOk } from '../../http/respond';
-import { validationError } from '../../http/errors';
+import { parseBody, parseQuery, sendOk } from '../../http/respond';
 import type { AgentService } from './service';
 
 interface IdParams {
   id: string;
 }
 
+const listQuerySchema = z.object({
+  q: z.string().trim().max(200).optional(),
+});
+
 export async function registerAgentRoutes(
   app: FastifyInstance,
   service: AgentService,
 ): Promise<void> {
   app.get('/api/agents', async (request, reply) => {
-    const { q } = request.query as { q?: string };
-    if (q !== undefined && typeof q !== 'string') throw validationError('q 必须是字符串');
-    return sendOk(reply, service.list(q));
+    const query = parseQuery(listQuerySchema, request.query);
+    return sendOk(reply, service.list(query.q));
   });
 
   app.post('/api/agents', async (request, reply) => {

@@ -11,6 +11,8 @@ function workflow(overrides: Partial<WorkflowSummary> = {}): WorkflowSummary {
     tags: ['feature', 'backend'],
     matchKeywords: ['新增', '功能'],
     status: 'ENABLED',
+    sandboxProfileId: null,
+    sandboxProfileName: null,
     stepCount: 3,
     agentNames: ['需求分析师'],
     updatedAt: '2026-01-01T00:00:00.000Z',

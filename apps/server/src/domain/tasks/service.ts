@@ -79,9 +79,9 @@ export class TaskService {
     return run;
   }
 
-  listEvents(runId: string, after = 0): RunEvent[] {
+  listEvents(runId: string, after = 0, limit = 1000): RunEvent[] {
     if (!this.runs.findRun(runId)) throw notFound('执行记录不存在');
-    return this.events.list(runId, after);
+    return this.events.list(runId, after, limit);
   }
 
   subscribe(runId: string, listener: (event: RunEvent) => void): () => void {

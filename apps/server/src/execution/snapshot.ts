@@ -1,8 +1,14 @@
-import type { SnapshotAgent, Workflow, WorkflowSnapshot } from '@autosdd/shared';
+import type {
+  SnapshotAgent,
+  SnapshotSandboxProfile,
+  Workflow,
+  WorkflowSnapshot,
+} from '@autosdd/shared';
 
 export function buildSnapshot(
   workflow: Workflow,
   getProfile: (agentId: string) => SnapshotAgent,
+  sandbox: SnapshotSandboxProfile | null = null,
 ): WorkflowSnapshot {
   const agentIds = [...new Set(workflow.steps.map((step) => step.agentId))];
   const agents: Record<string, SnapshotAgent> = {};
@@ -28,5 +34,6 @@ export function buildSnapshot(
       timeoutSeconds: step.timeoutSeconds,
     })),
     agents,
+    sandbox,
   };
 }

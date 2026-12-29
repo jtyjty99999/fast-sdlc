@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Skill } from '@autosdd/shared';
 import { api, errorMessage } from '../lib/api';
 import { truncate } from '../lib/format';
+import { useDebounce } from '../lib/useDebounce';
 import { SkillFormModal } from '../components/SkillFormModal';
 import { Button } from '../components/ui/Button';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
@@ -18,22 +19,36 @@ export function SkillsPage() {
   const queryClient = useQueryClient();
   const toast = useToast();
 
+  const debouncedQuery = useDebounce(query, 300);
+
   const skills = useQuery({
-    queryKey: ['skills', query, category],
-    queryFn: () => api.skills.list({ q: query || undefined, category: category || undefined }),
+    queryKey: ['skills', debouncedQuery, category],
+    queryFn: ({ signal }) =>
+      api.skills.list(
+        { q: debouncedQuery || undefined, category: category || undefined },
+        signal,
+      ),
+  });
+
+  const allSkills = useQuery({
+    queryKey: ['skills', 'all-categories'],
+    queryFn: ({ signal }) => api.skills.list({}, signal),
   });
 
   const categories = useMemo(() => {
     const found = new Set<string>();
-    for (const skill of skills.data ?? []) found.add(skill.category);
+    for (const skill of allSkills.data ?? skills.data ?? []) found.add(skill.category);
+    if (category) found.add(category);
     return [...found];
-  }, [skills.data]);
+  }, [allSkills.data, skills.data, category]);
 
   const remove = useMutation({
     mutationFn: (id: string) => api.skills.remove(id),
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['skills'] }),
+        queryClient.invalidateQueries({ queryKey: ['agent'] }),
+        queryClient.invalidateQueries({ queryKey: ['agent-preview'] }),
         queryClient.invalidateQueries({ queryKey: ['overview'] }),
       ]);
       toast.success('Skill 已删除');

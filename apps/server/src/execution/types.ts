@@ -67,7 +67,7 @@ export interface ExecutorResult {
 }
 
 export interface AgentExecutor {
-  readonly kind: 'mock' | 'anthropic' | 'openai';
+  readonly kind: 'mock' | 'anthropic' | 'openai' | 'sandbox';
   readonly model: string;
   run(
     input: ExecutorInput,

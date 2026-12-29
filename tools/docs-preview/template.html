@@ -1,3 +1,8 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AutoSDD 文档</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1114,6 +1119,8 @@ svg { max-width: 100%; }
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
 </style>
+</head>
+<body>
 
 <div class="app">
   <aside class="sidebar" id="sidebar" aria-label="文档导航">
@@ -1543,7 +1550,9 @@ svg { max-width: 100%; }
       caption.textContent = alt;
       figure.appendChild(caption);
       parent.remove();
-      button.addEventListener('click', function () { openLightbox(img.getAttribute('src'), alt); });
+      (function (src, captionText) {
+        button.addEventListener('click', function () { openLightbox(src, captionText); });
+      })(img.getAttribute('src'), alt);
     }
 
     // Code blocks: language bar, copy button, highlighting.
@@ -1796,12 +1805,14 @@ svg { max-width: 100%; }
         renderDoc(next.key, next.anchor);
       }
     }
-    sideNav.querySelectorAll('.nav-item').forEach(function (link) {
-      link.addEventListener('click', closeNav);
-    });
   }
 
   buildNav();
+  sideNav.addEventListener('click', function (event) {
+    if (event.target && event.target.closest('.nav-item')) closeNav();
+  });
   route();
 })();
 </script>
+</body>
+</html>

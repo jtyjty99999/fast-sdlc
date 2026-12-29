@@ -55,6 +55,7 @@ export function AgentFormModal({ open, agent, onClose, onSaved }: AgentFormModal
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['agents'] }),
         queryClient.invalidateQueries({ queryKey: ['agent', saved.id] }),
+        queryClient.invalidateQueries({ queryKey: ['models'] }),
         queryClient.invalidateQueries({ queryKey: ['overview'] }),
       ]);
       toast.success(agent ? 'Agent 已更新' : 'Agent 已创建');
@@ -86,18 +87,24 @@ export function AgentFormModal({ open, agent, onClose, onSaved }: AgentFormModal
       open={open}
       title={agent ? '编辑 Agent' : '新建 Agent'}
       onClose={onClose}
+      dismissible={!mutation.isPending}
       footer={
         <>
           <Button onClick={onClose} disabled={mutation.isPending}>
             取消
           </Button>
-          <Button variant="primary" onClick={submit} disabled={mutation.isPending}>
+          <Button
+            variant="primary"
+            type="submit"
+            form="agent-form"
+            disabled={mutation.isPending}
+          >
             {mutation.isPending ? '保存中…' : agent ? '保存修改' : '创建 Agent'}
           </Button>
         </>
       }
     >
-      <form onSubmit={submit} className="form-grid">
+      <form id="agent-form" onSubmit={submit} className="form-grid" noValidate>
         {error ? <div className="form-error span-2">{error}</div> : null}
         <Field label="名称" htmlFor="agent-name">
           <input

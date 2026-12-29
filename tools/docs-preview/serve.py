@@ -6,6 +6,10 @@ PORT = 4200
 
 
 class Handler(SimpleHTTPRequestHandler):
+    def list_directory(self, path):
+        self.send_error(403, 'Directory listing is disabled')
+        return None
+
     def guess_type(self, path):
         base = super().guess_type(path)
         if base == 'text/html':

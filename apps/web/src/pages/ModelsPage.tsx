@@ -7,6 +7,7 @@ import {
   type Model,
 } from '@autosdd/shared';
 import { api, errorMessage } from '../lib/api';
+import { useDebounce } from '../lib/useDebounce';
 import { ModelFormModal } from '../components/ModelFormModal';
 import { Button } from '../components/ui/Button';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
@@ -23,9 +24,15 @@ export function ModelsPage() {
   const queryClient = useQueryClient();
   const toast = useToast();
 
+  const debouncedQuery = useDebounce(query, 300);
+
   const models = useQuery({
-    queryKey: ['models', query, provider],
-    queryFn: () => api.models.list({ q: query || undefined, provider: provider || undefined }),
+    queryKey: ['models', debouncedQuery, provider],
+    queryFn: ({ signal }) =>
+      api.models.list(
+        { q: debouncedQuery || undefined, provider: provider || undefined },
+        signal,
+      ),
   });
 
   const invalidate = async (): Promise<void> => {

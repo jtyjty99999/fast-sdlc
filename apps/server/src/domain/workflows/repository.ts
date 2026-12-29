@@ -17,6 +17,8 @@ interface WorkflowRow {
   tags_json: string;
   match_keywords_json: string;
   status: string;
+  sandbox_profile_id: string | null;
+  sandbox_profile_name?: string | null;
   created_at: string;
   updated_at: string;
   step_count?: number;
@@ -54,6 +56,7 @@ export interface WorkflowSaveInput {
   tags: string[];
   matchKeywords: string[];
   status: WorkflowStatus;
+  sandboxProfileId: string | null;
   steps: ResolvedWorkflowStep[];
 }
 
@@ -83,9 +86,10 @@ export class WorkflowRepository {
   list(): WorkflowSummary[] {
     const rows = this.db
       .prepare(
-        `SELECT w.*,
+        `SELECT w.*, sp.name AS sandbox_profile_name,
            (SELECT COUNT(*) FROM workflow_steps s WHERE s.workflow_id = w.id) AS step_count
          FROM workflows w
+         LEFT JOIN sandbox_profiles sp ON sp.id = w.sandbox_profile_id
          ORDER BY w.updated_at DESC`,
       )
       .all() as WorkflowRow[];
@@ -114,6 +118,8 @@ export class WorkflowRepository {
       tags: parseList(row.tags_json),
       matchKeywords: parseList(row.match_keywords_json),
       status: row.status as WorkflowStatus,
+      sandboxProfileId: row.sandbox_profile_id,
+      sandboxProfileName: row.sandbox_profile_name ?? null,
       stepCount: row.step_count ?? 0,
       agentNames: namesByWorkflow.get(row.id) ?? [],
       updatedAt: row.updated_at,
@@ -121,9 +127,14 @@ export class WorkflowRepository {
   }
 
   findById(id: string): Workflow | undefined {
-    const row = this.db.prepare('SELECT * FROM workflows WHERE id = ?').get(id) as
-      | WorkflowRow
-      | undefined;
+    const row = this.db
+      .prepare(
+        `SELECT w.*, sp.name AS sandbox_profile_name
+         FROM workflows w
+         LEFT JOIN sandbox_profiles sp ON sp.id = w.sandbox_profile_id
+         WHERE w.id = ?`,
+      )
+      .get(id) as WorkflowRow | undefined;
     if (!row) return undefined;
     return {
       id: row.id,
@@ -133,6 +144,8 @@ export class WorkflowRepository {
       tags: parseList(row.tags_json),
       matchKeywords: parseList(row.match_keywords_json),
       status: row.status as WorkflowStatus,
+      sandboxProfileId: row.sandbox_profile_id,
+      sandboxProfileName: row.sandbox_profile_name ?? null,
       steps: this.listSteps(id),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -158,8 +171,9 @@ export class WorkflowRepository {
       this.db
         .prepare(
           `INSERT INTO workflows
-             (id, name, description, scenario, tags_json, match_keywords_json, status, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             (id, name, description, scenario, tags_json, match_keywords_json, status,
+              sandbox_profile_id, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           id,
@@ -169,6 +183,7 @@ export class WorkflowRepository {
           JSON.stringify(input.tags),
           JSON.stringify(input.matchKeywords),
           input.status,
+          input.sandboxProfileId,
           now,
           now,
         );
@@ -186,7 +201,7 @@ export class WorkflowRepository {
         .prepare(
           `UPDATE workflows
            SET name = ?, description = ?, scenario = ?, tags_json = ?, match_keywords_json = ?,
-               status = ?, updated_at = ?
+               status = ?, sandbox_profile_id = ?, updated_at = ?
            WHERE id = ?`,
         )
         .run(
@@ -196,6 +211,7 @@ export class WorkflowRepository {
           JSON.stringify(input.tags),
           JSON.stringify(input.matchKeywords),
           input.status,
+          input.sandboxProfileId,
           nowIso(),
           id,
         );

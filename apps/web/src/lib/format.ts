@@ -10,6 +10,10 @@ import {
   AGENT_STATUS_LABELS,
   APPROVAL_STATUS_LABELS,
   KNOWLEDGE_TYPE_LABELS,
+  SANDBOX_HOST_STATUS_LABELS,
+  SANDBOX_JOB_STATUS_LABELS,
+  SANDBOX_PROFILE_STATUS_LABELS,
+  SANDBOX_STATUS_LABELS,
   STEP_STATUS_LABELS,
   TASK_STATUS_LABELS,
   WORKFLOW_STATUS_LABELS,
@@ -44,6 +48,37 @@ const STATUS_TONES: Record<string, BadgeTone> = {
   DISABLED: 'canceled',
   APPROVED: 'succeeded',
   REJECTED: 'failed',
+  ONLINE: 'succeeded',
+  OFFLINE: 'failed',
+  DRAINING: 'waiting',
+  REVOKED: 'canceled',
+  ALLOCATING: 'queued',
+  PREPARING: 'running',
+  STOPPING: 'waiting',
+  STOPPED: 'canceled',
+};
+
+export type StatusDomain =
+  | 'task'
+  | 'step'
+  | 'sandbox'
+  | 'sandboxJob'
+  | 'host'
+  | 'profile'
+  | 'workflow'
+  | 'agent'
+  | 'approval';
+
+const DOMAIN_LABELS: Record<StatusDomain, Record<string, string>> = {
+  task: TASK_STATUS_LABELS,
+  step: STEP_STATUS_LABELS,
+  sandbox: SANDBOX_STATUS_LABELS,
+  sandboxJob: SANDBOX_JOB_STATUS_LABELS,
+  host: SANDBOX_HOST_STATUS_LABELS,
+  profile: SANDBOX_PROFILE_STATUS_LABELS,
+  workflow: WORKFLOW_STATUS_LABELS,
+  agent: AGENT_STATUS_LABELS,
+  approval: APPROVAL_STATUS_LABELS,
 };
 
 const ALL_STATUS_LABELS: Record<string, string> = {
@@ -51,11 +86,21 @@ const ALL_STATUS_LABELS: Record<string, string> = {
   ...KNOWLEDGE_TYPE_LABELS,
   ...WORKFLOW_STATUS_LABELS,
   ...AGENT_STATUS_LABELS,
+  ...SANDBOX_JOB_STATUS_LABELS,
   ...TASK_STATUS_LABELS,
   ...STEP_STATUS_LABELS,
+  ...SANDBOX_HOST_STATUS_LABELS,
+  ...SANDBOX_PROFILE_STATUS_LABELS,
+  ...SANDBOX_STATUS_LABELS,
 };
 
-export function statusLabel(status: TaskStatus | StepStatus | AgentStatus | WorkflowStatus | ApprovalStatus | string): string {
+export function statusLabel(
+  status: TaskStatus | StepStatus | AgentStatus | WorkflowStatus | ApprovalStatus | string,
+  domain?: StatusDomain,
+): string {
+  if (domain) {
+    return DOMAIN_LABELS[domain][status] ?? ALL_STATUS_LABELS[status] ?? status;
+  }
   return ALL_STATUS_LABELS[status] ?? status;
 }
 

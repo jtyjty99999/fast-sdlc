@@ -4,6 +4,7 @@ import {
   DEFAULT_MODEL_MAX_TOKENS,
   MODEL_PROVIDERS,
   MODEL_PROVIDER_LABELS,
+  checkHttpUrl,
   type Model,
   type ModelInput,
   type ModelProvider,
@@ -41,8 +42,6 @@ const EMPTY: FormState = {
   status: 'ACTIVE',
 };
 
-const HTTP_URL = /^https?:\/\/\S+$/i;
-
 function toForm(model: Model): FormState {
   return {
     name: model.name,
@@ -62,8 +61,11 @@ export function ModelFormModal({ open, model, onClose }: ModelFormModalProps) {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
     setError(null);
+    if (!open) {
+      setForm(EMPTY);
+      return;
+    }
     setForm(model ? toForm(model) : EMPTY);
   }, [open, model]);
 
@@ -99,13 +101,27 @@ export function ModelFormModal({ open, model, onClose }: ModelFormModalProps) {
       return;
     }
     const baseUrl = form.baseUrl.trim();
-    if (form.provider === 'openai' && !HTTP_URL.test(baseUrl)) {
-      setError('OpenAI 兼容模型必须填写 http(s) Base URL。');
-      return;
+    if (form.provider === 'openai') {
+      const check = checkHttpUrl(baseUrl);
+      if (!check.ok) {
+        setError(
+          check.reason === 'credentials'
+            ? 'Base URL 不能包含用户名或密码。'
+            : 'OpenAI 兼容模型必须填写合法的 http(s) Base URL。',
+        );
+        return;
+      }
     }
-    if (form.provider === 'anthropic' && baseUrl !== '' && !HTTP_URL.test(baseUrl)) {
-      setError('Base URL 必须是 http(s) 地址。');
-      return;
+    if (form.provider === 'anthropic' && baseUrl !== '') {
+      const check = checkHttpUrl(baseUrl);
+      if (!check.ok) {
+        setError(
+          check.reason === 'credentials'
+            ? 'Base URL 不能包含用户名或密码。'
+            : 'Base URL 必须是合法的 http(s) 地址。',
+        );
+        return;
+      }
     }
 
     const apiKey = form.apiKey.trim();
@@ -129,19 +145,25 @@ export function ModelFormModal({ open, model, onClose }: ModelFormModalProps) {
       open={open}
       title={model ? '编辑模型' : '新建模型'}
       onClose={onClose}
+      dismissible={!mutation.isPending}
       wide
       footer={
         <>
           <Button onClick={onClose} disabled={mutation.isPending}>
             取消
           </Button>
-          <Button variant="primary" onClick={submit} disabled={mutation.isPending}>
+          <Button
+            variant="primary"
+            type="submit"
+            form="model-form"
+            disabled={mutation.isPending}
+          >
             {mutation.isPending ? '保存中…' : '保存模型'}
           </Button>
         </>
       }
     >
-      <form className="form-grid" onSubmit={submit}>
+      <form id="model-form" className="form-grid" onSubmit={submit} noValidate>
         {error ? <div className="form-error span-2">{error}</div> : null}
         <Field label="名称" htmlFor="model-name">
           <input

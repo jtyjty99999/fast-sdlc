@@ -46,8 +46,17 @@ export class ModelService {
   update(id: string, input: ModelInputSchema): Model {
     const existing = this.require(id);
     this.assertCanChangeStatus(existing, input.status);
+    const nextBaseUrl = input.provider === 'mock' ? '' : input.baseUrl.trim().replace(/\/+$/, '');
+    const endpointChanged =
+      existing.provider !== input.provider || existing.baseUrl !== nextBaseUrl;
     const apiKey =
-      input.apiKey === undefined ? existing.apiKey : input.apiKey.trim() ? input.apiKey : null;
+      input.apiKey !== undefined
+        ? input.apiKey.trim()
+          ? input.apiKey
+          : null
+        : endpointChanged
+          ? null
+          : existing.apiKey;
     const updated = this.models.update(id, this.toWrite(input, apiKey));
     if (!updated) throw notFound('模型不存在');
     return this.toPublic(updated);

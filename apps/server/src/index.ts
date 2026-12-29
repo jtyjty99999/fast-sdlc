@@ -5,7 +5,10 @@ async function main(): Promise<void> {
   const config = loadConfig();
   const app = await buildApp({ config, seed: true, logger: true });
 
+  let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     app.log.info({ signal }, 'shutting down');
     try {
       await app.close();

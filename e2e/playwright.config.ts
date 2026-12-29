@@ -23,7 +23,8 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'rm -f ../apps/server/data/e2e.db && pnpm --filter @autosdd/server start',
+    command:
+      'rm -f ../apps/server/data/e2e.db ../apps/server/data/e2e.db-wal ../apps/server/data/e2e.db-shm && pnpm --filter @autosdd/server start',
     url: `${BASE_URL}/api/overview`,
     reuseExistingServer: false,
     timeout: 120_000,

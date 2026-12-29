@@ -47,6 +47,8 @@ export function SkillFormModal({ open, skill, onClose }: SkillFormModalProps) {
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['skills'] }),
+        queryClient.invalidateQueries({ queryKey: ['agent'] }),
+        queryClient.invalidateQueries({ queryKey: ['agent-preview'] }),
         queryClient.invalidateQueries({ queryKey: ['overview'] }),
       ]);
       toast.success(skill ? 'Skill 已更新' : 'Skill 已创建');
@@ -70,19 +72,25 @@ export function SkillFormModal({ open, skill, onClose }: SkillFormModalProps) {
       open={open}
       title={skill ? '编辑 Skill' : '新建 Skill'}
       onClose={onClose}
+      dismissible={!mutation.isPending}
       wide
       footer={
         <>
           <Button onClick={onClose} disabled={mutation.isPending}>
             取消
           </Button>
-          <Button variant="primary" onClick={submit} disabled={mutation.isPending}>
+          <Button
+            variant="primary"
+            type="submit"
+            form="skill-form"
+            disabled={mutation.isPending}
+          >
             {mutation.isPending ? '保存中…' : '保存 Skill'}
           </Button>
         </>
       }
     >
-      <form className="form-grid" onSubmit={submit}>
+      <form id="skill-form" className="form-grid" onSubmit={submit} noValidate>
         {error ? <div className="form-error span-2">{error}</div> : null}
         <Field label="名称" htmlFor="skill-name">
           <input

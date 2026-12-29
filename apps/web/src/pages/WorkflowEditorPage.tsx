@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   WORKFLOW_STATUSES,
   WORKFLOW_STATUS_LABELS,
+  validateWorkflowStepsShared,
+  type Agent,
   type GateMode,
   type WorkflowInput,
   type WorkflowStatus,
@@ -26,7 +28,7 @@ interface StepDraft {
   instructionMd: string;
   dependsOn: string[];
   gateMode: GateMode;
-  timeoutSeconds: number;
+  timeoutSeconds: string;
 }
 
 interface MetaDraft {
@@ -36,6 +38,7 @@ interface MetaDraft {
   tagsText: string;
   keywordsText: string;
   status: WorkflowStatus;
+  sandboxProfileId: string;
 }
 
 const EMPTY_META: MetaDraft = {
@@ -45,6 +48,7 @@ const EMPTY_META: MetaDraft = {
   tagsText: '',
   keywordsText: '',
   status: 'DRAFT',
+  sandboxProfileId: '',
 };
 
 function splitList(text: string): string[] {
@@ -73,17 +77,34 @@ function createDraft(stepKey: string, agentId: string, dependsOn: string[] = [])
     instructionMd: '',
     dependsOn,
     gateMode: 'NONE',
-    timeoutSeconds: 300,
+    timeoutSeconds: '300',
   };
 }
 
-function localIssues(meta: MetaDraft, steps: readonly StepDraft[]): WorkflowValidationIssue[] {
+function localIssues(
+  meta: MetaDraft,
+  steps: readonly StepDraft[],
+  agents: readonly Agent[],
+): WorkflowValidationIssue[] {
   const issues: WorkflowValidationIssue[] = [];
   if (!meta.name.trim()) {
     issues.push({ level: 'ERROR', code: 'NAME_EMPTY', message: '工作流名称不能为空。' });
   }
   if (!meta.scenario.trim()) {
     issues.push({ level: 'ERROR', code: 'SCENARIO_EMPTY', message: '必须填写场景，用于任务匹配。' });
+  }
+  if (splitList(meta.tagsText).length > 20) {
+    issues.push({ level: 'ERROR', code: 'TAGS_TOO_MANY', message: '标签数量不能超过 20 个。' });
+  }
+  if (splitList(meta.keywordsText).length > 30) {
+    issues.push({ level: 'ERROR', code: 'KEYWORDS_TOO_MANY', message: '匹配关键词不能超过 30 个。' });
+  }
+  if (steps.length === 0) {
+    issues.push({ level: 'ERROR', code: 'STEPS_EMPTY', message: '工作流至少需要一个步骤。' });
+    return issues;
+  }
+  if (steps.length > 50) {
+    issues.push({ level: 'ERROR', code: 'STEPS_TOO_MANY', message: '工作流最多包含 50 个步骤。' });
   }
   steps.forEach((step, index) => {
     if (!step.name.trim()) {
@@ -94,25 +115,22 @@ function localIssues(meta: MetaDraft, steps: readonly StepDraft[]): WorkflowVali
         stepKey: step.stepKey,
       });
     }
-    if (!step.agentId) {
+    const timeout = Number(step.timeoutSeconds);
+    if (!Number.isInteger(timeout) || timeout < 10 || timeout > 3600) {
       issues.push({
         level: 'ERROR',
-        code: 'AGENT_MISSING',
-        message: `步骤「${step.name || index + 1}」未选择 Agent。`,
+        code: 'STEP_TIMEOUT_INVALID',
+        message: `步骤「${step.name || index + 1}」的超时必须是 10–3600 之间的整数秒。`,
         stepKey: step.stepKey,
       });
     }
-    for (const dependency of step.dependsOn) {
-      if (!steps.some((candidate) => candidate.stepKey === dependency)) {
-        issues.push({
-          level: 'ERROR',
-          code: 'DEP_MISSING',
-          message: `步骤「${step.name || index + 1}」依赖了不存在的步骤 ${dependency}。`,
-          stepKey: step.stepKey,
-        });
-      }
-    }
   });
+
+  const agentMap = new Map(agents.map((agent) => [agent.id, agent]));
+  const shared = validateWorkflowStepsShared(steps, (agentId) => agentMap.get(agentId));
+  for (const issue of shared.issues) {
+    issues.push(issue);
+  }
   return issues;
 }
 
@@ -124,6 +142,10 @@ export function WorkflowEditorPage() {
   const toast = useToast();
 
   const agents = useQuery({ queryKey: ['agents'], queryFn: () => api.agents.list() });
+  const sandboxProfiles = useQuery({
+    queryKey: ['sandbox-profiles'],
+    queryFn: () => api.sandboxes.profiles.list(),
+  });
   const workflow = useQuery({
     queryKey: ['workflow', id],
     queryFn: () => api.workflows.get(id ?? ''),
@@ -136,9 +158,18 @@ export function WorkflowEditorPage() {
   const [validation, setValidation] = useState<WorkflowValidationResult | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const hydratedVersionRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (isNew || !workflow.data) return;
+    if (isNew) {
+      hydratedVersionRef.current = null;
+      return;
+    }
+    if (!workflow.data) return;
+    const versionKey = `${workflow.data.id}:${workflow.data.updatedAt}`;
+    if (hydratedVersionRef.current === versionKey) return;
+    hydratedVersionRef.current = versionKey;
+
     setMeta({
       name: workflow.data.name,
       description: workflow.data.description,
@@ -146,6 +177,7 @@ export function WorkflowEditorPage() {
       tagsText: workflow.data.tags.join('、'),
       keywordsText: workflow.data.matchKeywords.join('、'),
       status: workflow.data.status,
+      sandboxProfileId: workflow.data.sandboxProfileId ?? '',
     });
     const drafts = workflow.data.steps
       .slice()
@@ -157,10 +189,14 @@ export function WorkflowEditorPage() {
         instructionMd: step.instructionMd,
         dependsOn: step.dependsOn,
         gateMode: step.gateMode,
-        timeoutSeconds: step.timeoutSeconds,
+        timeoutSeconds: String(step.timeoutSeconds),
       }));
     setSteps(drafts);
-    setSelectedKey(drafts[0]?.stepKey ?? null);
+    setSelectedKey((current) =>
+      current && drafts.some((step) => step.stepKey === current)
+        ? current
+        : (drafts[0]?.stepKey ?? null),
+    );
     setValidation(null);
   }, [isNew, workflow.data]);
 
@@ -177,14 +213,16 @@ export function WorkflowEditorPage() {
     mutationFn: (input: WorkflowInput) =>
       isNew || !id ? api.workflows.create(input) : api.workflows.update(id, input),
     onSuccess: async (result) => {
+      hydratedVersionRef.current = null;
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['workflows'] }),
         queryClient.invalidateQueries({ queryKey: ['workflow', result.id] }),
         queryClient.invalidateQueries({ queryKey: ['overview'] }),
       ]);
       toast.success(isNew ? '工作流已创建' : '工作流已保存');
-      setSelectedKey(null);
-      navigate(`/workflows/${result.id}`, { replace: isNew });
+      if (isNew) {
+        navigate(`/workflows/${result.id}`, { replace: true });
+      }
     },
     onError: (error) => setFormError(errorMessage(error)),
   });
@@ -203,7 +241,10 @@ export function WorkflowEditorPage() {
   });
 
   const validate = useMutation({
-    mutationFn: () => api.workflows.validate(id ?? ''),
+    mutationFn: (draftSteps: WorkflowStepInput[]) =>
+      isNew || !id
+        ? api.workflows.validateDraft(draftSteps)
+        : api.workflows.validate(id, draftSteps),
     onSuccess: (result) => {
       setValidation(result);
       if (result.valid) {
@@ -268,9 +309,21 @@ export function WorkflowEditorPage() {
     setValidation(null);
   };
 
+  const toStepInputs = (): WorkflowStepInput[] =>
+    steps.map<WorkflowStepInput>((step, index) => ({
+      stepKey: step.stepKey,
+      name: step.name,
+      agentId: step.agentId,
+      instructionMd: step.instructionMd,
+      dependsOn: step.dependsOn,
+      orderIndex: index,
+      gateMode: step.gateMode,
+      timeoutSeconds: Number(step.timeoutSeconds),
+    }));
+
   const submit = (): void => {
     setFormError(null);
-    const issues = localIssues(meta, steps);
+    const issues = localIssues(meta, steps, agents.data ?? []);
     if (issues.some((issue) => issue.level === 'ERROR')) {
       setValidation({ valid: false, issues });
       setFormError('请先修复校验问题再保存。');
@@ -283,32 +336,20 @@ export function WorkflowEditorPage() {
       tags: splitList(meta.tagsText),
       matchKeywords: splitList(meta.keywordsText),
       status: meta.status,
-      steps: steps.map<WorkflowStepInput>((step, index) => ({
-        stepKey: step.stepKey,
-        name: step.name,
-        agentId: step.agentId,
-        instructionMd: step.instructionMd,
-        dependsOn: step.dependsOn,
-        orderIndex: index,
-        gateMode: step.gateMode,
-        timeoutSeconds: step.timeoutSeconds,
-      })),
+      sandboxProfileId: meta.sandboxProfileId || null,
+      steps: toStepInputs(),
     };
     save.mutate(payload);
   };
 
   const runValidate = (): void => {
-    const issues = localIssues(meta, steps);
+    const issues = localIssues(meta, steps, agents.data ?? []);
     if (issues.some((issue) => issue.level === 'ERROR')) {
       setValidation({ valid: false, issues });
+      toast.error('校验发现错误，请查看问题列表');
       return;
     }
-    if (isNew) {
-      setValidation({ valid: true, issues: [] });
-      toast.success('本地校验通过，保存后由服务端再次校验');
-      return;
-    }
-    validate.mutate();
+    validate.mutate(toStepInputs());
   };
 
   if (!isNew && workflow.isLoading) return <LoadingBlock label="加载工作流…" />;
@@ -440,6 +481,32 @@ export function WorkflowEditorPage() {
               onChange={(event) => setMeta({ ...meta, keywordsText: event.target.value })}
               placeholder="新功能、接口、迭代"
             />
+          </Field>
+          <Field
+            label="执行环境"
+            htmlFor="wf-sandbox"
+            className="span-2"
+            hint="选择沙箱配置后，Agent 在远程运行器的隔离环境中执行；不选则在本机进程执行。"
+          >
+            <select
+              id="wf-sandbox"
+              className="select"
+              value={meta.sandboxProfileId}
+              onChange={(event) => setMeta({ ...meta, sandboxProfileId: event.target.value })}
+            >
+              <option value="">本机执行（不使用沙箱）</option>
+              {(sandboxProfiles.data ?? [])
+                .filter(
+                  (profile) =>
+                    profile.status === 'ACTIVE' || profile.id === meta.sandboxProfileId,
+                )
+                .map((profile) => (
+                  <option key={profile.id} value={profile.id}>
+                    {profile.name}
+                    {profile.status === 'DISABLED' ? '（已停用）' : ''}
+                  </option>
+                ))}
+            </select>
           </Field>
         </div>
       </section>
@@ -624,20 +691,18 @@ export function WorkflowEditorPage() {
                   />
                   执行完成后等待人工审批
                 </label>
-                <Field label="超时（秒）" htmlFor="step-timeout">
+                <Field label="超时（秒）" htmlFor="step-timeout" hint="10–3600 之间的整数秒">
                   <input
                     id="step-timeout"
                     className="input"
                     type="number"
                     min={10}
                     max={3600}
+                    step={1}
                     value={selected.timeoutSeconds}
                     onChange={(event) =>
                       updateStep(selected.stepKey, {
-                        timeoutSeconds: Math.min(
-                          3600,
-                          Math.max(10, Number(event.target.value) || 10),
-                        ),
+                        timeoutSeconds: event.target.value,
                       })
                     }
                   />

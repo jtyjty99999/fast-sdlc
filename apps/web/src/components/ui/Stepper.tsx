@@ -22,7 +22,9 @@ export function Stepper({ steps, selectedId, onSelect }: StepperProps) {
       {steps.map((step, index) => (
         <button
           key={step.id}
+          type="button"
           role="listitem"
+          aria-current={selectedId === step.id ? 'step' : undefined}
           className={[
             'step-node',
             TONE_CLASS[step.status] ?? '',
@@ -31,11 +33,11 @@ export function Stepper({ steps, selectedId, onSelect }: StepperProps) {
             .filter(Boolean)
             .join(' ')}
           onClick={() => onSelect(step.id)}
-          title={`${step.stepName} · ${statusLabel(step.status)}`}
+          title={`${step.stepName} · ${statusLabel(step.status, 'step')}`}
         >
           <span className="sn-top">
             {String(index + 1).padStart(2, '0')}
-            <span>{statusLabel(step.status)}</span>
+            <span>{statusLabel(step.status, 'step')}</span>
             {step.gateMode === 'HUMAN_APPROVAL' ? <span aria-hidden="true">◆</span> : null}
           </span>
           <span className="sn-name">{step.stepName}</span>

@@ -1,11 +1,44 @@
-# 远程沙箱执行设计（草案）
+# 远程沙箱执行设计
 
 > 所属：[AutoSDD 设计文档](README.md)
-> 版本：v0.1 · 2026-10-31
-> 状态：**设计草案，待评审；本文不包含实现**
+> 版本：v0.2 · 2026-11-06
+> 状态：**Phase 1 已实现**（基础设施 + 沙箱内单次 LLM 调用）；工具循环、cgroups/seccomp、OCI、租约/mTLS 仍为设计
 > 相关：[执行引擎](04-execution.md) · [安全与边界](07-security.md) · [功能清单](../FEATURES.md)
 > 范围：让 Agent 在远程 Linux 沙箱中执行，提供沙箱创建、调度、隔离、回收与可观测能力
 > 沙箱运行时：Bubblewrap（`bwrap`）
+
+---
+
+## 0. 实现状态（Phase 1，2026-11-06）
+
+与本文其余章节的差异以本节为准。
+
+### 已实现
+
+| 能力 | 实现位置 |
+| --- | --- |
+| 领域模型与迁移 `003_sandboxes.sql`（主机、Profile、实例、作业） | `apps/server/src/db/migrations/003_sandboxes.sql` |
+| Profile / 主机 / 实例控制面 API 与管理页 `/sandboxes` | `apps/server/src/domain/sandboxes/` · `apps/web/src/pages/SandboxesPage.tsx` |
+| 每 run 一个沙箱、容量调度、TTL 回收、状态机与事件 | `apps/server/src/domain/sandboxes/manager.ts` |
+| 工作流绑定 Profile；未绑定的工作流继续走进程内执行 | `apps/server/src/execution/orchestrator.ts` |
+| 独立 runner（`mock` / `bwrap` 驱动，显式选择、无静默回退） | `apps/runner/` |
+| 短期 `sandboxToken` + 控制面 LLM Gateway，模型 Key 不进入沙箱 | `apps/server/src/domain/sandboxes/gateway.ts` |
+| 沙箱内 Runtime 单次 LLM 调用与 NDJSON 事件回传 | `apps/runner/src/drivers/types.ts` · `apps/runner/runtime/agent-runtime.mjs` |
+
+### 与后续章节的已知差异
+
+1. **传输层（§8）**：Phase 1 由控制面主动 `POST` runner 的 HTTP 接口，使用 `Authorization: Bearer $RUNNER_TOKEN` 常量时间比较；未实现 runner 出站注册、心跳、租约与 mTLS。主机状态由「检测连接」触发健康检查后置为 `ONLINE`，执行前要求 `ONLINE` 且有空闲容量。
+2. **LLM Gateway（§10.5）**：`bwrap` 驱动经 Unix Socket、`mock` 驱动经本机 TCP 访问 runner 内的本地代理；代理再带 `sandboxToken` 访问控制面 `/internal/sandbox/llm`。沙箱内进程始终看不到令牌。
+3. **Agent Runtime（§10）**：仅支持一次模型调用，无工具循环、无产物落盘；作业只回传 NDJSON 文本增量。
+4. **隔离（§9.4）**：已使用命名空间、只读 rootfs、`--clearenv`、`--cap-drop ALL` 与 TTL；cgroups、seccomp 与网络白名单代理尚未接入。
+5. **rootfs**：仍要求运维预置目录（`rootfsRef`），未接 OCI 镜像。
+
+### 未实现（转入 Phase 2）
+
+- 沙箱内工具循环（文件读写、检索、命令执行）、产物收集与 workspace 延续；
+- runner 租约 / mTLS / 心跳与孤儿对账；
+- cgroups 资源限制、seccomp、网络代理白名单；
+- OCI rootfs 分发。
 
 ---
 
@@ -700,7 +733,7 @@ Bubblewrap **共享宿主内核**。它能有效阻止普通代码误操作与�
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `SANDBOX_ENABLED` | `false` | 总开关；关闭时现有执行路径不变 |
+| `SANDBOX_ENABLED` | `true`（Phase 1） | 总开关；关闭时拒绝绑定沙箱 Profile 的工作流 |
 | `SANDBOX_RUNNER_BIND` | `127.0.0.1:4101` | runner 内部 API 监听地址（远程时绑私网） |
 | `SANDBOX_RUNNER_TOKEN_TTL_SECONDS` | `3600` | 注册令牌有效期 |
 | `SANDBOX_QUEUE_TIMEOUT_SECONDS` | `120` | 无主机可用的排队上限 |
@@ -744,16 +777,18 @@ Bubblewrap **共享宿主内核**。它能有效阻止普通代码误操作与�
 
 ## 16. 分阶段落地
 
-### Phase 1：沙箱基础设施（MVP）
+### Phase 1：沙箱基础设施（MVP）— ✅ 已实现
 
 - 领域模型 + 迁移 + profile 校验；
-- 本地 Linux runner（`mode: local`）与远程 runner 注册、心跳、租约；
+- 独立 runner 与主机注册、健康检查、容量调度；
 - Bubblewrap 启动/停止、rootfs 只读、workspace、TTL 回收；
-- 沙箱管理 API + 最小 UI（实例列表、停止、日志）；
+- 沙箱管理 API + UI（实例/主机/Profile、停止、一次性令牌）；
 - 工作流绑定 profile；orchestrator 走沙箱路径；
-- Runtime 先支持**单次 LLM 调用**（无工具），验证端到端链路与回退语义。
+- Runtime 支持**单次 LLM 调用**（无工具），验证端到端链路与失败语义。
 
 **退出标准**：一个绑定 profile 的任务可在远程 Linux 沙箱中完成，事件与现有 UI 一致；取消/超时/重启均可回收。
+
+> 传输层按第 0 节说明改为控制面 HTTP + Bearer 令牌，其余退出标准已满足。
 
 ### Phase 2：工具与完整 Agent
 

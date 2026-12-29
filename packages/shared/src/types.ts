@@ -5,6 +5,12 @@ import type {
   KNOWLEDGE_TYPES,
   MODEL_PROVIDERS,
   MODEL_STATUSES,
+  SANDBOX_DRIVERS,
+  SANDBOX_HOST_STATUSES,
+  SANDBOX_JOB_STATUSES,
+  SANDBOX_NETWORK_MODES,
+  SANDBOX_PROFILE_STATUSES,
+  SANDBOX_STATUSES,
   STEP_STATUSES,
   TASK_STATUSES,
   WORKFLOW_STATUSES,
@@ -21,6 +27,12 @@ export type ModelProvider = (typeof MODEL_PROVIDERS)[number];
 export type ModelStatus = (typeof MODEL_STATUSES)[number];
 export type ModelKeySource = 'stored' | 'env' | 'none';
 export type ApprovalDecision = 'APPROVED' | 'REJECTED';
+export type SandboxHostStatus = (typeof SANDBOX_HOST_STATUSES)[number];
+export type SandboxProfileStatus = (typeof SANDBOX_PROFILE_STATUSES)[number];
+export type SandboxStatus = (typeof SANDBOX_STATUSES)[number];
+export type SandboxJobStatus = (typeof SANDBOX_JOB_STATUSES)[number];
+export type SandboxNetworkMode = (typeof SANDBOX_NETWORK_MODES)[number];
+export type SandboxDriver = (typeof SANDBOX_DRIVERS)[number];
 
 export interface Agent {
   id: string;
@@ -71,6 +83,168 @@ export interface ModelTestResult {
   sample: string;
 }
 
+export interface SandboxResources {
+  cpu: number;
+  memoryMb: number;
+  pids: number;
+  diskMb: number;
+  tmpfsMb: number;
+}
+
+export interface SandboxNetwork {
+  mode: SandboxNetworkMode;
+  allowlist: string[];
+}
+
+export interface SandboxExecPolicy {
+  allow: string[];
+  deny: string[];
+  timeoutSeconds: number;
+  maxOutputBytes: number;
+}
+
+export interface SandboxTools {
+  exec: SandboxExecPolicy;
+  fs: { read: string[]; write: string[] };
+  maxToolCalls: number;
+}
+
+export interface SandboxMount {
+  source: string;
+  target: string;
+  mode: 'ro' | 'rw';
+}
+
+export interface SandboxArtifacts {
+  include: string[];
+  exclude: string[];
+  maxBytes: number;
+}
+
+export interface SandboxProfile {
+  id: string;
+  name: string;
+  description: string;
+  rootfsRef: string;
+  resources: SandboxResources;
+  network: SandboxNetwork;
+  tools: SandboxTools;
+  mounts: SandboxMount[];
+  env: string[];
+  artifacts: SandboxArtifacts;
+  ttlSeconds: number;
+  idleTimeoutSeconds: number;
+  approvalTtlSeconds: number;
+  status: SandboxProfileStatus;
+  sandboxCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SandboxProfileInput {
+  name: string;
+  description?: string;
+  rootfsRef: string;
+  resources?: Partial<SandboxResources>;
+  network?: Partial<SandboxNetwork>;
+  tools?: Partial<SandboxTools>;
+  mounts?: SandboxMount[];
+  env?: string[];
+  artifacts?: Partial<SandboxArtifacts>;
+  ttlSeconds?: number;
+  idleTimeoutSeconds?: number;
+  approvalTtlSeconds?: number;
+  status?: SandboxProfileStatus;
+}
+
+export interface SandboxHost {
+  id: string;
+  name: string;
+  endpoint: string;
+  status: SandboxHostStatus;
+  labels: Record<string, string>;
+  capacity: number;
+  activeSandboxes: number;
+  version: string | null;
+  driver: SandboxDriver | null;
+  hasToken: boolean;
+  lastHeartbeatAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SandboxHostInput {
+  name: string;
+  endpoint: string;
+  token?: string;
+  capacity?: number;
+  labels?: Record<string, string>;
+}
+
+export interface SandboxHostCreated {
+  host: SandboxHost;
+  token: string;
+}
+
+export interface SandboxHostCheckResult {
+  ok: boolean;
+  latencyMs: number;
+  version?: string;
+  driver?: SandboxDriver;
+  capacity?: number;
+  activeSandboxes?: number;
+  error?: string;
+}
+
+export interface Sandbox {
+  id: string;
+  hostId: string;
+  hostName: string;
+  profileId: string;
+  profileName: string;
+  taskId: string;
+  runId: string;
+  status: SandboxStatus;
+  workspaceRef: string | null;
+  rootfsRef: string;
+  error: string | null;
+  jobCount: number;
+  createdAt: string;
+  readyAt: string | null;
+  expiresAt: string | null;
+  stoppedAt: string | null;
+}
+
+export interface SandboxJob {
+  id: string;
+  sandboxId: string;
+  runId: string;
+  stepRunId: string | null;
+  stepKey: string | null;
+  kind: string;
+  status: SandboxJobStatus;
+  exitCode: number | null;
+  error: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+export interface SandboxDetail extends Sandbox {
+  jobs: SandboxJob[];
+}
+
+export interface SandboxOverview {
+  counts: {
+    hostsTotal: number;
+    hostsOnline: number;
+    profiles: number;
+    activeSandboxes: number;
+    failedSandboxes: number;
+  };
+  recentSandboxes: Sandbox[];
+}
+
 export interface Skill {
   id: string;
   name: string;
@@ -118,6 +292,8 @@ export interface Workflow {
   tags: string[];
   matchKeywords: string[];
   status: WorkflowStatus;
+  sandboxProfileId: string | null;
+  sandboxProfileName: string | null;
   steps: WorkflowStep[];
   createdAt: string;
   updatedAt: string;
@@ -131,6 +307,8 @@ export interface WorkflowSummary {
   tags: string[];
   matchKeywords: string[];
   status: WorkflowStatus;
+  sandboxProfileId: string | null;
+  sandboxProfileName: string | null;
   stepCount: number;
   agentNames: string[];
   updatedAt: string;
@@ -313,6 +491,21 @@ export interface SnapshotStep {
   timeoutSeconds: number;
 }
 
+export interface SnapshotSandboxProfile {
+  id: string;
+  name: string;
+  rootfsRef: string;
+  resources: SandboxResources;
+  network: SandboxNetwork;
+  tools: SandboxTools;
+  mounts: SandboxMount[];
+  env: string[];
+  artifacts: SandboxArtifacts;
+  ttlSeconds: number;
+  idleTimeoutSeconds: number;
+  approvalTtlSeconds: number;
+}
+
 export interface WorkflowSnapshot {
   workflow: {
     id: string;
@@ -322,6 +515,7 @@ export interface WorkflowSnapshot {
   };
   steps: SnapshotStep[];
   agents: Record<string, SnapshotAgent>;
+  sandbox: SnapshotSandboxProfile | null;
 }
 
 export interface ApiOk<T> {
